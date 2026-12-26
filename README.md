@@ -1,4 +1,4 @@
-# ![MuseScore Studio](share/icons/musescore_logo_full.png)
+# ![MuseScoreRE](musescorere-banner.png)
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0.en.html)
 
@@ -30,7 +30,7 @@ El estilo visual de las etiquetas (fondo sólido/contorno redondeado, tipografí
 
 ### 🎹 Acordes automáticos y funciones tonales
 
-![Demo Acordes automáticos](acordes-automaticos-demo.gif)
+![Demo Funciones tonales](funciones-tonales-demo.gif)
 
 Motor armónico global basado en **programación dinámica (Viterbi)** (inspirado en Pardo–Birmingham y Temperley) con parámetros centralizados en `HarmonicModelParams`:
 - **Acordes (`HarmonyType::STANDARD`) y funciones tonales (`HarmonyType::ROMAN`)**:
