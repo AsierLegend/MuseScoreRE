@@ -102,6 +102,8 @@ void CommandLineParser::init()
                                           "Export all media (excepting mp3) for a given score in a single JSON file and print it to stdout"));
     m_parser.addOption(QCommandLineOption("highlight-config", "Set highlight to svg, generated from a given score", "highlight-config"));
     m_parser.addOption(QCommandLineOption("score-meta", "Export score metadata to JSON document and print it to stdout"));
+    m_parser.addOption(QCommandLineOption("dump-chords",
+                                          "Run ChordPredictor read-only and print predicted chords, Roman numerals, and keys"));
     m_parser.addOption(QCommandLineOption("score-parts", "Generate parts data for the given score and save them to separate mscz files"));
     m_parser.addOption(QCommandLineOption("score-parts-pdf",
                                           "Generate parts data for the given score and export the data to a single JSON file, print it to stdout"));
@@ -360,6 +362,12 @@ void CommandLineParser::parse(int argc, char** argv)
     if (m_parser.isSet("score-meta")) {
         m_options.runMode = IApplication::RunMode::ConsoleApp;
         m_options.converterTask.type = ConvertType::ExportScoreMeta;
+        m_options.converterTask.inputFile = scorefiles[0];
+    }
+
+    if (m_parser.isSet("dump-chords")) {
+        m_options.runMode = IApplication::RunMode::ConsoleApp;
+        m_options.converterTask.type = ConvertType::DumpChords;
         m_options.converterTask.inputFile = scorefiles[0];
     }
 

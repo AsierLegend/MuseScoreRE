@@ -545,14 +545,33 @@ const UiActionList NotationUiActions::s_actions = {
     UiAction("predict-chords",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_OPENED,
-             TranslatableString("action", "Predecir acordes"),
-             TranslatableString("action", "Predecir e insertar acordes sobre el pentagrama superior")
+             TranslatableString("action", "Predecir acordes y funciones"),
+             TranslatableString("action", "Predecir e insertar acordes y funciones tonales sobre el pentagrama superior")
+             ),
+    UiAction("predict-chords-only",
+             mu::context::UiCtxProjectOpened,
+             mu::context::CTX_NOTATION_OPENED,
+             TranslatableString("action", "Predecir solo acordes"),
+             TranslatableString("action", "Predecir e insertar solo símbolos de acorde sobre el pentagrama superior")
+             ),
+    UiAction("predict-functions-only",
+             mu::context::UiCtxProjectOpened,
+             mu::context::CTX_NOTATION_OPENED,
+             TranslatableString("action", "Predecir solo funciones tonales"),
+             TranslatableString("action", "Predecir e insertar solo funciones tonales (números romanos) sobre el pentagrama superior")
+             ),
+    UiAction("toggle-chord-inversions",
+             mu::context::UiCtxProjectOpened,
+             mu::context::CTX_NOTATION_OPENED,
+             TranslatableString("action", "Incluir inversiones"),
+             TranslatableString("action", "Incluir bajos invertidos (/bajo) y cifrado barroco (6, 6/4, 6/5, 4/3, 4/2)"),
+             Checkable::Yes
              ),
     UiAction("clear-chords",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_OPENED,
-             TranslatableString("action", "Borrar acordes"),
-             TranslatableString("action", "Eliminar los símbolos de acorde del pentagrama superior")
+             TranslatableString("action", "Borrar acordes y funciones"),
+             TranslatableString("action", "Eliminar los símbolos de acorde y funciones tonales del pentagrama superior")
              ),
     UiAction("parts",
              mu::context::UiCtxProjectOpened,
@@ -2862,6 +2881,10 @@ void NotationUiActions::init()
         }
         m_actionCheckedChanged.send(actions);
     });
+
+    m_controller->includeChordInversionsChanged().onNotify(this, [this]() {
+        m_actionCheckedChanged.send({ "toggle-chord-inversions" });
+    });
 }
 
 const UiActionList& NotationUiActions::actionsList() const
@@ -2963,6 +2986,10 @@ bool NotationUiActions::actionChecked(const UiAction& act) const
         if (interaction) {
             return isScoreConfigChecked(act.code, interaction->scoreConfig());
         }
+    }
+
+    if (act.code == "toggle-chord-inversions") {
+        return m_controller->includeChordInversions();
     }
 
     auto engravingDebuggingActionsSearch = NotationActionController::engravingDebuggingActions.find(act.code);

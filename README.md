@@ -28,16 +28,26 @@ El estilo visual de las etiquetas (fondo sólido/contorno redondeado, tipografí
 - **Notación inglesa (`A, B, C, D, E, F, G`)**: esquema nativo `HEAD_PITCHNAME_ROUNDED_SQUARE` (`pitchname-rounded-square`) con la misma geometría que el solfeo fijo.
 - **Compatibilidad conservada**: el identificador XML `"solfege-fixed-full-rounded-square"` y el enum `HEAD_SOLFEGE_FIXED_FULL_ROUNDED_SQUARE` se mantienen intactos.
 
-### 🎹 Acordes automáticos
+### 🎹 Acordes automáticos y funciones tonales
 
 ![Demo Acordes automáticos](acordes-automaticos-demo.gif)
 
-Predictor armónico nativo (`ChordPredictor`) que inserta símbolos de acorde `Harmony` encima del pentagrama superior (`staff 0`):
-- **Análisis por compás completo y por mitades**: detecta cuando un compás entero es un único acorde arpegiado (evitando falsos cambios como `Mim → Do` en un `Do/Mi` arpegiado) y solo divide el compás cuando hay un cambio armónico real.
-- **Filtro de octavas y pasajes sin armonía**: exige al menos 3 clases de altura distintas para evitar inventar acordes (`sus2`, etc.) sobre octavas ascendentes o descendentes.
-- **Tipografía y nomenclatura coherentes**: usa **`Poppins Bold`** con glifos tipográficos `♯` / `♭` y detecta automáticamente si están activas las etiquetas de **Solfeo** (`Si♭7/Fa`) o **Notación inglesa** (`B♭7/F`), respetando siempre la armadura.
-- **Alineación exacta y silenciosa**: se ancla al `tick` real de inicio del acorde (alineación izquierda) y desactiva la reproducción automática de piano (`Pid::PLAY = false`) para respetar el instrumento de la partitura.
-- **Inversiones y ritmos *oom-pah***: muestra `/Bajo` cuando el bajo en tiempo fuerte es 3ª, 5ª o 7ª, arrastra suavemente el bajo del tiempo 1 en tiempos débiles y limpia duplicados con un solo paso de Undo/Redo (`Ctrl+Z`).
+Motor armónico global basado en **programación dinámica (Viterbi)** (inspirado en Pardo–Birmingham y Temperley) con parámetros centralizados en `HarmonicModelParams`:
+- **Acordes (`HarmonyType::STANDARD`) y funciones tonales (`HarmonyType::ROMAN`)**:
+  - Usa **`Poppins Bold`** con glifos `♯`/`♭` para los acordes (Solfeo o Notación inglesa respetando la armadura) y **`Edwin`** para los números romanos (`♭`, `♯`, `ø`, `°`, `+`, `/`).
+  - **Centrado horizontal exacto al píxel** de cada función tonal sobre su acorde (o sobre la cabeza de nota en modo *Solo funciones*).
+  - **Paleta funcional de 15 colores** de alto contraste sobre papel blanco inspirada en Musihacks (tónica mayor `#2E9E30`, mediante `#6E7822`, subdominante `#0A42C8`, dominante `#C6340B`, modo menor/préstamos `#7613A9`, dominantes secundarios `#9E2111`, `ii` secundarios `#1456C0`, menor armónica `#B22A0E`, `♭III+` `#A349A4`, `vii°/x` `#8F1D2C`, sextas aumentadas `#9A1B66`, `subV7` `#A63A0B`, napolitano `♭II` `#402AC8`, prestados de mayor `#2A9D6F`, respaldo cromático `#4D5562`).
+  - **Cobertura armónica completa**: grados diatónicos mayores y menores (natural y armónica), dominantes secundarios (`V/x`, `V7/x`, `V+7/x`), `ii/x` estrictamente contextuales (solo ante `V/x` o `V7/x`), `vii°/x`, sustitutos tritonales (`subV7/x` con lookahead de 2 acordes), sextas aumentadas (`It+6`, `Fr+6`, `Ger+6`), `♭III+`, napolitano `♭II`, `aug7` (`+7`), desambiguación enarmónica de **`dim7`** por resolución y **`aug`** simétricos, extensión suave **`9ª/11ª/13ª/♭9`**, *line clichés*, bajos cromáticos de paso y ortografía enarmónica del bajo desde la fundamental.
+- **Tonalidad global y marcadores visuales de modulación (`Viterbi` en 2 pasadas)**:
+  - Evalúa las 24 tonalidades ancladas al `KeySig` escrito, dobles barras/repeticiones y cadencias `V(7)→I/i` / `vii°→I/i`, evitando modulaciones falsas en pasajes cromáticos breves.
+  - Inserta una píldora discreta (`StaffText` en **`Edwin` Bold `#4D5562`**) con la tonalidad inicial al comienzo del **c. 1** (`Do Mayor` / `C Major`) y cambios reales con flecha (`→ Fa Mayor` / `→ F Major`).
+- **Textura, silencio y persistencia**:
+  - Detecta polifonía vertical simultánea (`minSimultaneousPcs = 3`, con excepción de arpegios en acompañamiento) para no inventar acordes sobre introducciones sin acompañamiento, escalas al unísono ni caminatas de octavas (`NO_CHORD`).
+  - Deduplicación estricta de acordes repetidos y salto *oom-pah* dentro del mismo compás.
+  - Todo es silencioso (`Pid::PLAY = false`), persistente en `.mscz` y reversible en un único paso de `Undo/Redo` (`Ctrl+Z`).
+- **Herramientas rápidas de desarrollo**:
+  - **Hot-reload**: `chord_params.json` junto a `MuseScore4.exe` (se genera automáticamente si no existe y permite ajustar los pesos en tiempo real sin recompilar).
+  - **CLI de diagnóstico**: `MuseScore4.exe --dump-chords <archivo.mscz> -o <salida.txt>` vuelca en texto plano `Compas | Tiempo | Acorde | Funcion | Tonalidad`.
 
 ### 🎶 Piano Roll en cascada
 
@@ -48,6 +58,7 @@ Panel nativo acoplable (`Ver → Piano Roll (cascada)`) renderizado en C++ (`Qui
 - **Seguimiento en reproducción y en pausa**: las teclas del teclado inferior se iluminan tanto al reproducir como al seleccionar notas manualmente; hacer clic o arrastrar en la cascada salta al instante exacto de la partitura.
 - **Separación de manos y controles compactos**: botones **`Izq.`** / **`Der.`** con colores diferenciados, selector de etiquetas (**`Ocultar`** por defecto, **`Auto`**, **`Solfeo`**, **`Inglés`**) con símbolos tipográficos **`♯` / `♭`** (`Poppins Bold` + `Leland Text`), rango **`Auto`** / **`88 teclas`** y deslizador de **`Anticipación`** (`1.0–5.0 s`).
 - **Zoom y desplazamiento horizontal**: rueda del ratón (`Ctrl` + rueda o rueda directa) para hacer zoom (`0.6x–2.5x`) anclado al cursor, `Shift` + rueda / scroll lateral / arrastrar el teclado para desplazarse horizontalmente, y botón `%` para restablecer la vista.
+- **Preferencias guardadas por proyecto**: el modo de etiquetas, visibilidad de manos (`Izq.`/`Der.`), rango (`Auto`/`88`) y `Anticipación` se guardan automáticamente en el `.mscz` (`<metaTag>`).
 - **Acoplamiento flexible y barra adaptativa**: acoplable debajo o encima de la partitura (respetando la barra lateral de `Palettes / Layout / Properties`), en lateral o como ventana flotante independiente; la barra superior usa `Flow` para no desbordarse en ventanas estrechas.
 
 ### 🚀 Descargas
@@ -64,8 +75,11 @@ Desde la página de **[Releases](https://github.com/AsierLegend/MuseScoreRE/rele
   - **Notación inglesa (A, B, C, D, E, F, G)**
   - **Cabezas de nota normales**
 - **Herramientas → Acordes automáticos** (selección o toda la partitura, con Undo/Redo):
-  - **Predecir acordes**
-  - **Borrar acordes**
+  - **Predecir acordes y funciones**
+  - **Predecir solo acordes**
+  - **Predecir solo funciones tonales**
+  - **Incluir inversiones** *(casilla activable, desmarcada por defecto)*
+  - **Borrar acordes y funciones** *(limpia acordes, funciones y marcadores de tonalidad generados sin tocar texto del usuario)*
 
 También disponible por pentagrama en **Propiedades del pentagrama/parte → Propiedades avanzadas de estilo… → Esquema de cabeza de nota**.
 
@@ -85,13 +99,17 @@ The rounded label aesthetic (solid/outlined rounded boxes, bold geometric sans-s
   - Embedded **Poppins Bold** font with uniform font size, adaptive box width, consistent `1.00 sp` outer height for gap-free stacked thirds, and matching dimensions for solid and hollow noteheads.
   - Corrected accidental spacing, stem/chord alignment, and uniform ledger-line length across chord stacks.
   - Native English pitch-name scheme (`pitchname-rounded-square`) while preserving full XML/enum compatibility with `solfege-fixed-full-rounded-square`.
-- **Automatic chord predictor (`ChordPredictor`)**:
-  - Inserts native `Harmony` symbols above the top staff (`staff 0`) in **Poppins Bold** with typographic `♯` / `♭` glyphs, auto-matching **Solfège** or **English** spelling and respecting the key signature.
-  - Whole-bar arpeggio detection, octave-passage filtering, inversion slash-bass handling, *oom-pah* bass carry-over, exact onset alignment, and silent playback (`Pid::PLAY = false`).
+- **Automatic chord predictor & tonal functions (`ChordPredictor` — Viterbi)**:
+  - Global two-pass **Viterbi** harmonic inference (inspired by Pardo–Birmingham & Temperley) with centralized `HarmonicModelParams` and dynamic metric hierarchy for any time signature.
+  - Inserts native `HarmonyType::STANDARD` chords (**Poppins Bold**) and pixel-centered `HarmonyType::ROMAN` tonal functions (**Edwin**, 15 high-contrast colors on white paper inspired by Musihacks), auto-matching **Solfège** or **English** spelling.
+  - Full coverage: diatonic major/minor (natural & harmonic), secondary dominants (`V/x`, `V7/x`, `V+7/x`), strictly contextual `ii/x`, `vii°/x`, tritone subs (`subV7/x` with 2-chord lookahead), augmented sixths (`It+6`, `Fr+6`, `Ger+6`), `♭III+`, Neapolitan `♭II`, `aug7` (`+7`), symmetrical `dim7`/`aug` root disambiguation, upper-register `9/11/13/♭9` soft extensions, *line clichés*, chromatic passing bass handling, and circle-of-fifths enharmonic bass spelling.
+  - **Global two-pass Viterbi key tracker** anchored to written `KeySig` and double bars/repeats, drawing clean `StaffText` pill markers (`Edwin` Bold `#4D5562`): initial key at m1 without arrow (`E♭ Major` / `Do Mayor`) and real modulations with arrow (`→ F Major`).
+  - Vertical polyphony gate (`minSimultaneousPcs = 3` with LH arpeggio exception) keeps intros, unisons, and octave walks cleanly `NO_CHORD`; silent playback (`Pid::PLAY = false`), `.mscz` persistence, and single-step Undo/Redo cleanup.
+  - **Dev tools**: hot-reloadable `chord_params.json` next to `MuseScore4.exe` and headless CLI diagnostic `MuseScore4.exe --dump-chords <score.mscz> -o <out.txt>`.
 - **Native Falling-Notes Piano Roll (`View → Piano Roll (cascada)`)**:
   - Lightweight C++ `QuickPaintedView` (~60 FPS) styled to match MuseScore 4's native light and dark themes.
   - Full `score->repeatList()` sync (repeats, tempo changes, merged tied notes, grace notes), live playback & paused selection highlighting, and click/drag seeking.
-  - Left/Right hand toggles (`Izq.` / `Der.`), label selector (`Hidden` by default, `Auto`, `Solfège`, `English` with crisp `♯`/`♭` via `Poppins Bold` + `Leland Text`), `Auto` / `88 keys` range toggle, `1.0–5.0 s` lookahead slider, cursor-anchored horizontal zoom (`0.6x–2.5x`) + scrolling, and flexible docking (below/above the score, side-by-side, or floating).
+  - Left/Right hand toggles (`Izq.` / `Der.`), label selector (`Hidden` by default, `Auto`, `Solfège`, `English` with crisp `♯`/`♭` via `Poppins Bold` + `Leland Text`), `Auto` / `88 keys` range toggle, `1.0–5.0 s` lookahead slider, cursor-anchored horizontal zoom (`0.6x–2.5x`) + scrolling, per-project `.mscz` `<metaTag>` preference persistence, and flexible docking (below/above the score, side-by-side, or floating).
 
 ### Downloads
 
@@ -103,7 +121,7 @@ From the **[Releases](https://github.com/AsierLegend/MuseScoreRE/releases)** pag
 
 - **View → Piano Roll (cascada)**: toggle the native Piano Roll panel (`F9`, `F7`, `F8` hide the left sidebars for full-width layout).
 - **Tools → Etiquetas redondeadas**: apply Fixed-do Solfège, English `A–G`, or normal noteheads to the entire score in one Undo/Redo step.
-- **Tools → Acordes automáticos**: predict or clear chord symbols for the selection or whole score in one Undo/Redo step.
+- **Tools → Acordes automáticos**: *Predecir acordes y funciones*, *Predecir solo acordes*, *Predecir solo funciones tonales*, checkable *Incluir inversiones* (unchecked by default), and *Borrar acordes y funciones* in one Undo/Redo step (preserving user `StaffText`).
 - Per-staff setup is also available under **Staff/Part Properties → Advanced style properties… → Notehead scheme**.
 
 > **Notice:** Unofficial experimental build. Windows SmartScreen may warn because the executable is unsigned. Back up important scores before testing.

@@ -433,6 +433,11 @@ MenuItem* AppMenuModel::makeToolsMenu()
         makeMenu(TranslatableString("appshell/menu/tools", "Acordes automáticos"),
                  MenuItemList {
                      makeMenuItem("predict-chords"),
+                     makeMenuItem("predict-chords-only"),
+                     makeMenuItem("predict-functions-only"),
+                     makeSeparator(),
+                     makeMenuItem("toggle-chord-inversions"),
+                     makeSeparator(),
                      makeMenuItem("clear-chords"),
                  },
                  "menu-auto-chords"),

@@ -36,6 +36,7 @@
 #include "engraving/dom/measure.h"
 #include "engraving/dom/note.h"
 #include "engraving/dom/pitchspelling.h"
+#include "engraving/dom/masterscore.h"
 #include "engraving/dom/repeatlist.h"
 #include "engraving/dom/score.h"
 #include "engraving/dom/segment.h"
@@ -162,6 +163,30 @@ INotationPtr PianoRollView::currentNotation() const
     return context() ? context()->currentNotation() : nullptr;
 }
 
+static mu::engraving::Score* activeMasterScore(const INotationPtr& notation)
+{
+    if (!notation || !notation->elements()) {
+        return nullptr;
+    }
+    mu::engraving::Score* s = notation->elements()->msScore();
+    return (s && s->masterScore()) ? s->masterScore() : s;
+}
+
+static void savePianoRollMetaTag(const INotationPtr& notation, const char16_t* tag, const muse::String& value)
+{
+    mu::engraving::Score* score = activeMasterScore(notation);
+    if (!score) {
+        return;
+    }
+    score->setMetaTag(tag, value);
+}
+
+static constexpr const char16_t* TAG_PR_LABEL_MODE = u"pianoRollLabelMode";
+static constexpr const char16_t* TAG_PR_SHOW_RH = u"pianoRollShowRightHand";
+static constexpr const char16_t* TAG_PR_SHOW_LH = u"pianoRollShowLeftHand";
+static constexpr const char16_t* TAG_PR_FULL_88 = u"pianoRollFull88Keys";
+static constexpr const char16_t* TAG_PR_LOOKAHEAD = u"pianoRollLookahead";
+
 void PianoRollView::setLabelMode(int mode)
 {
     const auto m = static_cast<PianoRollLabelMode>(std::clamp(mode, 0, 3));
@@ -169,6 +194,7 @@ void PianoRollView::setLabelMode(int mode)
         return;
     }
     m_labelMode = m;
+    savePianoRollMetaTag(currentNotation(), TAG_PR_LABEL_MODE, muse::String::number(int(m)));
     emit settingsChanged();
     update();
 }
@@ -179,6 +205,7 @@ void PianoRollView::setShowRightHand(bool show)
         return;
     }
     m_showRightHand = show;
+    savePianoRollMetaTag(currentNotation(), TAG_PR_SHOW_RH, show ? u"1" : u"0");
     if (m_isPlaying && !m_repaintTimer.isActive()) {
         m_repaintTimer.start();
     }
@@ -192,6 +219,7 @@ void PianoRollView::setShowLeftHand(bool show)
         return;
     }
     m_showLeftHand = show;
+    savePianoRollMetaTag(currentNotation(), TAG_PR_SHOW_LH, show ? u"1" : u"0");
     if (m_isPlaying && !m_repaintTimer.isActive()) {
         m_repaintTimer.start();
     }
@@ -205,6 +233,7 @@ void PianoRollView::setFull88Keys(bool full)
         return;
     }
     m_full88Keys = full;
+    savePianoRollMetaTag(currentNotation(), TAG_PR_FULL_88, full ? u"1" : u"0");
     computeKeyRange();
     m_lastKeyboardRect = QRectF(); // force key geometry rebuild
     emit settingsChanged();
@@ -218,6 +247,7 @@ void PianoRollView::setLookaheadSeconds(qreal secs)
         return;
     }
     m_lookaheadSeconds = clamped;
+    savePianoRollMetaTag(currentNotation(), TAG_PR_LOOKAHEAD, muse::String::fromQString(QString::number(clamped, 'f', 2)));
     emit settingsChanged();
     update();
 }
@@ -306,6 +336,30 @@ void PianoRollView::onNotationChanged()
     notation->interaction()->selectionChanged().onNotify(this, [this]() {
         onSelectionChanged();
     }, Asyncable::Mode::SetReplace);
+
+    // Load per-project Piano Roll preferences from <metaTag> (do NOT dirty the score on load).
+    if (mu::engraving::Score* score = activeMasterScore(notation)) {
+        const muse::String lblStr = score->metaTag(TAG_PR_LABEL_MODE);
+        const int lblVal = lblStr.isEmpty() ? 3 : std::clamp(lblStr.toInt(), 0, 3);
+        m_labelMode = static_cast<PianoRollLabelMode>(lblVal);
+
+        const muse::String rhStr = score->metaTag(TAG_PR_SHOW_RH);
+        m_showRightHand = rhStr.isEmpty() ? true : (rhStr != u"0");
+
+        const muse::String lhStr = score->metaTag(TAG_PR_SHOW_LH);
+        m_showLeftHand = lhStr.isEmpty() ? true : (lhStr != u"0");
+
+        const muse::String fullStr = score->metaTag(TAG_PR_FULL_88);
+        m_full88Keys = (fullStr == u"1");
+
+        const muse::String laStr = score->metaTag(TAG_PR_LOOKAHEAD);
+        bool ok = false;
+        const qreal laVal = laStr.isEmpty() ? 2.8 : laStr.toQString().toDouble(&ok);
+        m_lookaheadSeconds = ok ? std::clamp(laVal, 1.0, 5.0) : 2.8;
+
+        m_lastKeyboardRect = QRectF();
+        emit settingsChanged();
+    }
 
     rebuildScoreCache();
     onSelectionChanged();

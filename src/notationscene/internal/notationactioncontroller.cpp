@@ -402,6 +402,9 @@ void NotationActionController::init()
     registerAction("toggle-pitchname-rounded-labels", &Controller::togglePitchnameRoundedLabels);
     registerAction("reset-notehead-scheme-normal", &Controller::resetNoteHeadSchemeNormal);
     registerAction("predict-chords", &Controller::predictChords);
+    registerAction("predict-chords-only", &Controller::predictChordsOnly);
+    registerAction("predict-functions-only", &Controller::predictFunctionsOnly);
+    registerAction("toggle-chord-inversions", &Controller::toggleChordInversions);
     registerAction("clear-chords", &Controller::clearChords);
 
     registerAction("copy-lyrics-to-clipboard", &Interaction::copyLyrics);
@@ -1798,7 +1801,7 @@ void NotationActionController::resetNoteHeadSchemeNormal()
         TranslatableString("undoableAction", "Cabezas de nota normales — toda la partitura"));
 }
 
-void NotationActionController::predictChords()
+void NotationActionController::runPredictChords(int mode, const muse::TranslatableString& undoName)
 {
     TRACEFUNC;
     mu::engraving::Score* score = currentNotationElements() ? currentNotationElements()->msScore() : nullptr;
@@ -1814,9 +1817,38 @@ void NotationActionController::predictChords()
         endTick = score->selection().tickEnd();
     }
 
-    undoStack->prepareChanges(TranslatableString("undoableAction", "Predecir acordes"));
-    mu::engraving::ChordPredictor::predictChords(score, startTick, endTick);
+    undoStack->prepareChanges(undoName);
+    mu::engraving::ChordPredictor::predictChords(
+        score,
+        startTick,
+        endTick,
+        static_cast<mu::engraving::ChordPredictionMode>(mode),
+        m_includeChordInversions);
     undoStack->commitChanges();
+}
+
+void NotationActionController::predictChords()
+{
+    runPredictChords(static_cast<int>(mu::engraving::ChordPredictionMode::ChordsAndFunctions),
+                     TranslatableString("undoableAction", "Predecir acordes y funciones"));
+}
+
+void NotationActionController::predictChordsOnly()
+{
+    runPredictChords(static_cast<int>(mu::engraving::ChordPredictionMode::ChordsOnly),
+                     TranslatableString("undoableAction", "Predecir solo acordes"));
+}
+
+void NotationActionController::predictFunctionsOnly()
+{
+    runPredictChords(static_cast<int>(mu::engraving::ChordPredictionMode::FunctionsOnly),
+                     TranslatableString("undoableAction", "Predecir solo funciones tonales"));
+}
+
+void NotationActionController::toggleChordInversions()
+{
+    m_includeChordInversions = !m_includeChordInversions;
+    m_includeChordInversionsChanged.notify();
 }
 
 void NotationActionController::clearChords()
@@ -1835,7 +1867,7 @@ void NotationActionController::clearChords()
         endTick = score->selection().tickEnd();
     }
 
-    undoStack->prepareChanges(TranslatableString("undoableAction", "Borrar acordes"));
+    undoStack->prepareChanges(TranslatableString("undoableAction", "Borrar acordes y funciones"));
     mu::engraving::ChordPredictor::clearChords(score, startTick, endTick);
     undoStack->commitChanges();
 }

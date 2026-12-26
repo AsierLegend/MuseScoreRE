@@ -72,6 +72,9 @@ public:
     INotationStylePtr currentNotationStyle() const;
     muse::async::Notification currentNotationStyleChanged() const;
 
+    bool includeChordInversions() const { return m_includeChordInversions; }
+    muse::async::Notification includeChordInversionsChanged() const { return m_includeChordInversionsChanged; }
+
     using EngravingDebuggingOptions = engraving::IEngravingConfiguration::DebuggingOptions;
     static const std::unordered_map<muse::actions::ActionCode, bool EngravingDebuggingOptions::*> engravingDebuggingActions;
 
@@ -149,7 +152,11 @@ private:
     void resetNoteHeadSchemeNormal();
     void toggleScoreRoundedLabelScheme(mu::engraving::NoteHeadScheme scheme, const muse::TranslatableString& undoName);
     void predictChords();
+    void predictChordsOnly();
+    void predictFunctionsOnly();
+    void toggleChordInversions();
     void clearChords();
+    void runPredictChords(int mode, const muse::TranslatableString& undoName);
 
     void resetState();
     void resetStretch();
@@ -279,6 +286,8 @@ private:
                         bool (NotationActionController::*)() const = &NotationActionController::isNotationPage);
 
     muse::async::Notification m_currentNotationNoteInputChanged;
+    bool m_includeChordInversions = false;
+    muse::async::Notification m_includeChordInversionsChanged;
 
     using IsActionEnabledFunc = std::function<bool ()>;
     std::map<muse::actions::ActionCode, IsActionEnabledFunc> m_isEnabledMap;

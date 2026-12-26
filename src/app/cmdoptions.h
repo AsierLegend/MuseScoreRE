@@ -20,7 +20,8 @@ enum class ConvertType {
     ExportScoreTranspose,
     ExportScoreElements,
     SourceUpdate,
-    ExportScoreVideo
+    ExportScoreVideo,
+    DumpChords
 };
 
 enum class DiagnosticType {

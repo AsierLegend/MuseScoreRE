@@ -23,9 +23,16 @@
 #include "consoleapp.h"
 
 #include <QApplication>
+#include <QFile>
 #ifndef Q_OS_WASM
 #include <QThreadPool>
 #endif
+
+#include "engraving/editing/chordpredictor.h"
+#include "project/inotationproject.h"
+#include "notation/imasternotation.h"
+#include "notation/inotation.h"
+#include "notation/inotationelements.h"
 
 #include "modularity/ioc.h"
 #include "async/processevents.h"
@@ -483,6 +490,43 @@ int ConsoleApp::processConverter(const CmdOptions::ConverterTask& task)
     case ConvertType::SourceUpdate: {
         std::string scoreSource = task.params[CmdOptions::ParamKey::ScoreSource].toString().toStdString();
         ret = converter()->updateSource(task.inputFile, scoreSource, openParams.forceMode);
+    } break;
+    case ConvertType::DumpChords: {
+        auto notationProject = notationCreator()->newProject(nullptr);
+        if (!notationProject) {
+            ret = make_ret(Ret::Code::InternalError);
+            break;
+        }
+        ret = notationProject->load(task.inputFile, openParams);
+        if (!ret) {
+            break;
+        }
+        auto masterNotation = notationProject->masterNotation();
+        auto notation = masterNotation ? masterNotation->notation() : nullptr;
+        auto elements = notation ? notation->elements() : nullptr;
+        mu::engraving::Score* score = elements ? elements->msScore() : nullptr;
+        if (!score) {
+            ret = make_ret(Ret::Code::InternalError);
+            break;
+        }
+        const muse::String report = mu::engraving::ChordPredictor::dumpChordsReport(score);
+        const QByteArray utf8 = report.toQString().toUtf8();
+        QFile outFile;
+        if (!task.outputFile.isEmpty()) {
+            outFile.setFileName(task.outputFile);
+            if (outFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                outFile.write(utf8);
+                outFile.close();
+            } else {
+                ret = make_ret(Ret::Code::InternalError);
+            }
+        } else {
+            if (outFile.open(stdout, QIODevice::WriteOnly)) {
+                outFile.write(utf8);
+                outFile.flush();
+                outFile.close();
+            }
+        }
     } break;
     }
 
