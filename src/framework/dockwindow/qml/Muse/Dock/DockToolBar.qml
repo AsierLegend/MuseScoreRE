@@ -32,6 +32,7 @@ DockToolBarView {
     id: root
 
     default property alias contentComponent: contentLoader.sourceComponent
+    property alias rightContentComponent: rightContentLoader.sourceComponent
 
     property int gripButtonPadding: 2
     property int contentTopPadding: 0
@@ -107,6 +108,17 @@ DockToolBarView {
             id: contentLoader
 
             active: root.visible
+        }
+
+        Loader {
+            id: rightContentLoader
+
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+
+            active: root.visible && !root.isVertical && !root.floating && sourceComponent !== null
+            visible: active
         }
     }
 

@@ -47,6 +47,9 @@ class PianoRollView : public muse::uicomponents::QuickPaintedView, public muse::
     Q_PROPERTY(bool showRightHand READ showRightHand WRITE setShowRightHand NOTIFY settingsChanged)
     Q_PROPERTY(bool showLeftHand READ showLeftHand WRITE setShowLeftHand NOTIFY settingsChanged)
     Q_PROPERTY(bool full88Keys READ full88Keys WRITE setFull88Keys NOTIFY settingsChanged)
+    Q_PROPERTY(bool showKeyLabels READ showKeyLabels WRITE setShowKeyLabels NOTIFY settingsChanged)
+    Q_PROPERTY(bool highlightScoreNotes READ highlightScoreNotes WRITE setHighlightScoreNotes NOTIFY settingsChanged)
+    Q_PROPERTY(int particleEffect READ particleEffect WRITE setParticleEffect NOTIFY settingsChanged)
     Q_PROPERTY(qreal lookaheadSeconds READ lookaheadSeconds WRITE setLookaheadSeconds NOTIFY settingsChanged)
     Q_PROPERTY(qreal horizontalZoom READ horizontalZoom WRITE setHorizontalZoom NOTIFY settingsChanged)
     Q_PROPERTY(qreal scrollX READ scrollX WRITE setScrollX NOTIFY settingsChanged)
@@ -74,6 +77,17 @@ public:
 
     bool full88Keys() const { return m_full88Keys; }
     void setFull88Keys(bool full);
+
+    bool showKeyLabels() const { return m_showKeyLabels; }
+    void setShowKeyLabels(bool show);
+
+    bool highlightScoreNotes() const { return m_highlightScoreNotes; }
+    void setHighlightScoreNotes(bool enable);
+
+    int particleEffect() const { return m_particleEffect; }
+    void setParticleEffect(int effect);
+
+    static bool isScoreNoteHighlightEnabled();
 
     qreal lookaheadSeconds() const { return m_lookaheadSeconds; }
     void setLookaheadSeconds(qreal secs);
@@ -113,6 +127,7 @@ private:
     void buildKeyGeometries(const QRectF& keyboardRect);
 
     double currentDisplayMs() const;
+    int activeKeyAtMs(double ms) const;
     bool useEnglishLabels() const;
     void noteLabelParts(int tpc, int pitch, QString& baseOut, QString& accOut) const;
 
@@ -121,10 +136,13 @@ private:
     void paintGuides(QPainter* painter, const QRectF& rollRect, double nowMs, double lookaheadMs);
     void paintFallingNotes(QPainter* painter, const QRectF& rollRect, double nowMs, double lookaheadMs,
                            std::unordered_map<int, int>& activeKeysOut);
+    void updateAndPaintParticles(QPainter* painter, const QRectF& rollRect,
+                                 const std::unordered_map<int, int>& activeKeys);
     void paintKeyboard(QPainter* painter, const QRectF& keyboardRect, const std::unordered_map<int, int>& activeKeys);
 
     std::vector<PianoRollNote> m_notes;
     std::vector<PianoRollMeasureLine> m_measureLines;
+    std::vector<PianoRollKeyChange> m_keyChanges;
     double m_maxNoteEndMs = 0.0;
     double m_totalDurationMs = 0.0;
 
@@ -150,10 +168,33 @@ private:
     qreal m_totalKeyboardWidth = 0.0;
     QTimer m_repaintTimer;
 
+    struct Particle {
+        float x = 0.0f;
+        float y = 0.0f;
+        float vx = 0.0f;
+        float vy = 0.0f;
+        float size = 3.0f;
+        float maxSize = 6.0f;
+        float age = 0.0f;
+        float life = 0.6f;
+        float phase = 0.0f;
+        bool isRight = true;
+        int kind = 0; // 1=sparks, 2=glow, 3=smoke, 4=ripples, 5=embers
+        bool alive = false;
+    };
+
+    std::vector<Particle> m_particles;
+    std::unordered_map<int, int> m_prevActiveKeys;
+    QElapsedTimer m_particleClock;
+    double m_emitAccum = 0.0;
+
     PianoRollLabelMode m_labelMode = PianoRollLabelMode::Hidden;
     bool m_showRightHand = true;
     bool m_showLeftHand = true;
     bool m_full88Keys = false;
+    bool m_showKeyLabels = false;
+    bool m_highlightScoreNotes = false;
+    int m_particleEffect = 0; // 0=Off, 1=Chispas, 2=Brillo, 3=Humo, 4=Ondas, 5=Brasas
     qreal m_lookaheadSeconds = 2.8;
     qreal m_horizontalZoom = 1.0;
     qreal m_scrollX = 0.0;

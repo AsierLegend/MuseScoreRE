@@ -43,6 +43,11 @@ struct PianoRollMeasureLine {
     int measureNumber = 1;
 };
 
+struct PianoRollKeyChange {
+    double ms = 0.0;
+    int key = 0; // Key enum value (-7..+7); < 0 prefers flats, >= 0 prefers sharps
+};
+
 enum class PianoRollLabelMode : int {
     Auto = 0,
     Solfege = 1,

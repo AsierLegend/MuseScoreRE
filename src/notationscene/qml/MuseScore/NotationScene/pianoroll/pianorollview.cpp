@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <random>
 #include <unordered_set>
 
 #include <QFont>
@@ -30,7 +31,12 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QQuickWindow>
+#include <QScreen>
 #include <QWheelEvent>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 #include "engraving/dom/chord.h"
 #include "engraving/dom/measure.h"
@@ -104,6 +110,54 @@ static QColor contrastingTextColor(const QColor& fill)
 }
 } // namespace
 
+static bool isViewWindowFocused(const QQuickItem* item)
+{
+    if (!item || !item->isVisible()) {
+        return false;
+    }
+    const QQuickWindow* w = item->window();
+    if (!w || !w->isExposed() || w->visibility() == QWindow::Minimized) {
+        return false;
+    }
+    if (w->isActive()) {
+        return true;
+    }
+#ifdef Q_OS_WIN
+    HWND selfHwnd = reinterpret_cast<HWND>(w->winId());
+    HWND fgHwnd = GetForegroundWindow();
+    if (!fgHwnd || fgHwnd == selfHwnd) {
+        return true;
+    }
+    if (MonitorFromWindow(fgHwnd, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(selfHwnd, MONITOR_DEFAULTTONEAREST)) {
+        if (IsZoomed(fgHwnd)) {
+            return false;
+        }
+        RECT fgRect {}, selfRect {};
+        if (GetWindowRect(fgHwnd, &fgRect) && GetWindowRect(selfHwnd, &selfRect)) {
+            if (fgRect.left <= selfRect.left && fgRect.top <= selfRect.top
+                && fgRect.right >= selfRect.right && fgRect.bottom >= selfRect.bottom) {
+                return false;
+            }
+        }
+    }
+    return true;
+#else
+    return true;
+#endif
+}
+
+static int refreshIntervalMsForView(const QQuickItem* item)
+{
+    qreal hz = 60.0;
+    if (item && item->window() && item->window()->screen()) {
+        const qreal r = item->window()->screen()->refreshRate();
+        if (r >= 24.0) {
+            hz = r;
+        }
+    }
+    return std::max(1, int(std::floor(1000.0 / hz)));
+}
+
 PianoRollView::PianoRollView(QQuickItem* parent)
     : muse::uicomponents::QuickPaintedView(parent), muse::Contextable(muse::iocCtxForQmlObject(this))
 {
@@ -111,10 +165,14 @@ PianoRollView::PianoRollView(QQuickItem* parent)
     setFlag(ItemHasContents, true);
     setAntialiasing(true);
 
-    m_repaintTimer.setInterval(16); // ~60 FPS
+    m_repaintTimer.setInterval(refreshIntervalMsForView(this));
     m_repaintTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_repaintTimer, &QTimer::timeout, this, [this]() {
-        if (isVisible()) {
+        if (isViewWindowFocused(this)) {
+            const int targetMs = refreshIntervalMsForView(this);
+            if (m_repaintTimer.interval() != targetMs) {
+                m_repaintTimer.setInterval(targetMs);
+            }
             update();
         }
     });
@@ -185,7 +243,17 @@ static constexpr const char16_t* TAG_PR_LABEL_MODE = u"pianoRollLabelMode";
 static constexpr const char16_t* TAG_PR_SHOW_RH = u"pianoRollShowRightHand";
 static constexpr const char16_t* TAG_PR_SHOW_LH = u"pianoRollShowLeftHand";
 static constexpr const char16_t* TAG_PR_FULL_88 = u"pianoRollFull88Keys";
+static constexpr const char16_t* TAG_PR_SHOW_KEY_LABELS = u"pianoRollShowKeyLabels";
+static constexpr const char16_t* TAG_PR_HIGHLIGHT_SCORE = u"pianoRollHighlightScoreNotes";
+static constexpr const char16_t* TAG_PR_PARTICLE_EFFECT = u"pianoRollParticleEffect";
 static constexpr const char16_t* TAG_PR_LOOKAHEAD = u"pianoRollLookahead";
+
+static bool s_scoreNoteHighlightEnabled = false;
+
+bool PianoRollView::isScoreNoteHighlightEnabled()
+{
+    return s_scoreNoteHighlightEnabled;
+}
 
 void PianoRollView::setLabelMode(int mode)
 {
@@ -236,6 +304,45 @@ void PianoRollView::setFull88Keys(bool full)
     savePianoRollMetaTag(currentNotation(), TAG_PR_FULL_88, full ? u"1" : u"0");
     computeKeyRange();
     m_lastKeyboardRect = QRectF(); // force key geometry rebuild
+    emit settingsChanged();
+    update();
+}
+
+void PianoRollView::setShowKeyLabels(bool show)
+{
+    if (m_showKeyLabels == show) {
+        return;
+    }
+    m_showKeyLabels = show;
+    savePianoRollMetaTag(currentNotation(), TAG_PR_SHOW_KEY_LABELS, show ? u"1" : u"0");
+    emit settingsChanged();
+    update();
+}
+
+void PianoRollView::setHighlightScoreNotes(bool enable)
+{
+    s_scoreNoteHighlightEnabled = enable;
+    if (m_highlightScoreNotes == enable) {
+        return;
+    }
+    m_highlightScoreNotes = enable;
+    savePianoRollMetaTag(currentNotation(), TAG_PR_HIGHLIGHT_SCORE, enable ? u"1" : u"0");
+    emit settingsChanged();
+    update();
+}
+
+void PianoRollView::setParticleEffect(int effect)
+{
+    const int clamped = std::clamp(effect, 0, 5);
+    if (m_particleEffect == clamped) {
+        return;
+    }
+    m_particleEffect = clamped;
+    m_particles.clear();
+    m_prevActiveKeys.clear();
+    m_emitAccum = 0.0;
+    m_particleClock.invalidate();
+    savePianoRollMetaTag(currentNotation(), TAG_PR_PARTICLE_EFFECT, muse::String::number(clamped));
     emit settingsChanged();
     update();
 }
@@ -352,6 +459,19 @@ void PianoRollView::onNotationChanged()
         const muse::String fullStr = score->metaTag(TAG_PR_FULL_88);
         m_full88Keys = (fullStr == u"1");
 
+        const muse::String keyLblStr = score->metaTag(TAG_PR_SHOW_KEY_LABELS);
+        m_showKeyLabels = (keyLblStr == u"1");
+
+        const muse::String hlStr = score->metaTag(TAG_PR_HIGHLIGHT_SCORE);
+        m_highlightScoreNotes = (hlStr == u"1");
+        s_scoreNoteHighlightEnabled = m_highlightScoreNotes;
+
+        const muse::String fxStr = score->metaTag(TAG_PR_PARTICLE_EFFECT);
+        m_particleEffect = fxStr.isEmpty() ? 0 : std::clamp(fxStr.toInt(), 0, 5);
+        m_particles.clear();
+        m_prevActiveKeys.clear();
+        m_particleClock.invalidate();
+
         const muse::String laStr = score->metaTag(TAG_PR_LOOKAHEAD);
         bool ok = false;
         const qreal laVal = laStr.isEmpty() ? 2.8 : laStr.toQString().toDouble(&ok);
@@ -377,6 +497,7 @@ void PianoRollView::onPlaybackStateChanged()
         m_anchorMs = currentDisplayMs();
         m_repaintTimer.stop();
     } else {
+        m_repaintTimer.setInterval(refreshIntervalMsForView(this));
         m_frameClock.restart();
         m_repaintTimer.start();
     }
@@ -432,6 +553,7 @@ void PianoRollView::rebuildScoreCache()
 {
     m_notes.clear();
     m_measureLines.clear();
+    m_keyChanges.clear();
     m_maxNoteEndMs = 0.0;
     m_totalDurationMs = 0.0;
     m_scoreUsesEnglish = 0;
@@ -457,6 +579,7 @@ void PianoRollView::rebuildScoreCache()
     const RepeatList& rl = score->repeatList();
     const staff_idx_t nStaves = score->nstaves();
     const size_t nTracks = nStaves * VOICES;
+    const Staff* topStaff = score->staff(0);
 
     int minPitch = PIANO_MAX_MIDI;
     int maxPitch = PIANO_MIN_MIDI;
@@ -478,6 +601,13 @@ void PianoRollView::rebuildScoreCache()
             ml.utick = mUtick;
             ml.measureNumber = m->no() + 1;
             m_measureLines.push_back(ml);
+
+            if (topStaff) {
+                const int mKey = int(topStaff->key(m->tick()));
+                if (m_keyChanges.empty() || m_keyChanges.back().key != mKey) {
+                    m_keyChanges.push_back({ mMs, mKey });
+                }
+            }
 
             for (Segment* seg = m->first(SegmentType::ChordRest); seg; seg = seg->next(SegmentType::ChordRest)) {
                 const int rawTick = seg->tick().ticks();
@@ -558,6 +688,10 @@ void PianoRollView::rebuildScoreCache()
     });
 
     std::sort(m_measureLines.begin(), m_measureLines.end(), [](const PianoRollMeasureLine& a, const PianoRollMeasureLine& b) {
+        return a.ms < b.ms;
+    });
+
+    std::sort(m_keyChanges.begin(), m_keyChanges.end(), [](const PianoRollKeyChange& a, const PianoRollKeyChange& b) {
         return a.ms < b.ms;
     });
 
@@ -664,6 +798,19 @@ double PianoRollView::currentDisplayMs() const
     return m_anchorMs;
 }
 
+int PianoRollView::activeKeyAtMs(double ms) const
+{
+    if (m_keyChanges.empty()) {
+        return 0;
+    }
+    auto it = std::upper_bound(m_keyChanges.begin(), m_keyChanges.end(), ms,
+                               [](double t, const PianoRollKeyChange& kc) { return t < kc.ms; });
+    if (it == m_keyChanges.begin()) {
+        return m_keyChanges.front().key;
+    }
+    return std::prev(it)->key;
+}
+
 bool PianoRollView::useEnglishLabels() const
 {
     switch (m_labelMode) {
@@ -762,6 +909,9 @@ void PianoRollView::paint(QPainter* painter)
     std::unordered_map<int, int> activeKeys;
     paintGuides(painter, rollRect, nowMs, lookaheadMs);
     paintFallingNotes(painter, rollRect, nowMs, lookaheadMs, activeKeys);
+    if (m_particleEffect > 0) {
+        updateAndPaintParticles(painter, rollRect, activeKeys);
+    }
 
     // Clean separator line between cascade and keyboard using theme strokeColor + subtle accent glow
     QColor hitLine = m_strokeColor;
@@ -963,6 +1113,281 @@ void PianoRollView::paintFallingNotes(QPainter* painter, const QRectF& rollRect,
     painter->restore();
 }
 
+void PianoRollView::updateAndPaintParticles(QPainter* painter, const QRectF& rollRect,
+                                            const std::unordered_map<int, int>& activeKeys)
+{
+    constexpr size_t MAX_PARTICLES = 480;
+    if (m_particles.size() < MAX_PARTICLES) {
+        m_particles.resize(MAX_PARTICLES);
+    }
+
+    static thread_local std::mt19937 rng { 1337u };
+    auto randF = [](float lo, float hi) -> float {
+        std::uniform_real_distribution<float> dist(lo, hi);
+        return dist(rng);
+    };
+
+    float dt = 1.0f / 60.0f;
+    if (m_particleClock.isValid()) {
+        dt = float(std::clamp(double(m_particleClock.nsecsElapsed()) * 1e-9, 0.0, 0.05));
+    }
+    m_particleClock.restart();
+
+    size_t writeCursor = 0;
+    auto spawn = [&](const Particle& p) {
+        for (size_t i = 0; i < MAX_PARTICLES; ++i) {
+            const size_t idx = (writeCursor + i) % MAX_PARTICLES;
+            if (!m_particles[idx].alive) {
+                m_particles[idx] = p;
+                m_particles[idx].alive = true;
+                writeCursor = (idx + 1) % MAX_PARTICLES;
+                return;
+            }
+        }
+        m_particles[writeCursor] = p;
+        m_particles[writeCursor].alive = true;
+        writeCursor = (writeCursor + 1) % MAX_PARTICLES;
+    };
+
+    auto spawnForKey = [&](int midi, int handFlag, bool isBurst) {
+        auto it = m_keyRectByMidi.find(midi);
+        if (it == m_keyRectByMidi.end()) {
+            return;
+        }
+        const QRectF& kr = it->second;
+        const bool isRight = (handFlag & 1) != 0;
+        const float cx = float(kr.center().x());
+        const float halfW = float(kr.width() * 0.45);
+        const float hitY = float(rollRect.bottom() - 1.0);
+
+        switch (m_particleEffect) {
+        case 1: { // Chispas (Sparks)
+            const int count = isBurst ? 11 : 1;
+            for (int k = 0; k < count; ++k) {
+                Particle p;
+                p.kind = 1;
+                p.isRight = isRight;
+                p.x = cx + randF(-halfW, halfW);
+                p.y = hitY;
+                p.vx = randF(-95.0f, 95.0f);
+                p.vy = isBurst ? randF(-220.0f, -85.0f) : randF(-130.0f, -55.0f);
+                p.size = randF(1.8f, 3.6f);
+                p.life = randF(0.32f, 0.72f);
+                spawn(p);
+            }
+            break;
+        }
+        case 2: { // Brillo (Glow/Flash)
+            if (!isBurst) {
+                break;
+            }
+            Particle p;
+            p.kind = 2;
+            p.isRight = isRight;
+            p.x = cx;
+            p.y = hitY;
+            p.size = std::max(8.0f, float(kr.width()) * 0.9f);
+            p.maxSize = p.size * 2.1f;
+            p.life = 0.42f;
+            spawn(p);
+            break;
+        }
+        case 3: { // Humo (Smoke)
+            const int count = isBurst ? 4 : 1;
+            for (int k = 0; k < count; ++k) {
+                Particle p;
+                p.kind = 3;
+                p.isRight = isRight;
+                p.x = cx + randF(-halfW * 0.8f, halfW * 0.8f);
+                p.y = hitY - randF(0.0f, 6.0f);
+                p.vx = randF(-18.0f, 18.0f);
+                p.vy = randF(-58.0f, -26.0f);
+                p.size = randF(6.0f, 11.0f);
+                p.maxSize = p.size * randF(2.4f, 3.4f);
+                p.life = randF(0.85f, 1.45f);
+                p.phase = randF(0.0f, 6.28f);
+                spawn(p);
+            }
+            break;
+        }
+        case 4: { // Ondas (Ripples) - subtle single soft ring
+            if (!isBurst) {
+                break;
+            }
+            Particle p;
+            p.kind = 4;
+            p.isRight = isRight;
+            p.x = cx;
+            p.y = hitY;
+            p.size = std::max(3.5f, float(kr.width()) * 0.32f);
+            p.maxSize = std::clamp(float(kr.width()) * 2.55f, 24.0f, 52.0f);
+            p.life = 0.52f;
+            spawn(p);
+            break;
+        }
+        case 5: { // Brasas (Embers)
+            const int count = isBurst ? 6 : 1;
+            for (int k = 0; k < count; ++k) {
+                Particle p;
+                p.kind = 5;
+                p.isRight = isRight;
+                p.x = cx + randF(-halfW, halfW);
+                p.y = hitY;
+                p.vx = randF(-14.0f, 14.0f);
+                p.vy = randF(-95.0f, -42.0f);
+                p.size = randF(2.0f, 4.4f);
+                p.life = randF(0.9f, 1.7f);
+                p.phase = randF(0.0f, 6.28f);
+                spawn(p);
+            }
+            break;
+        }
+        default:
+            break;
+        }
+    };
+
+    if (m_isPlaying) {
+        // Burst on newly pressed keys (onset)
+        for (const auto& [midi, handFlag] : activeKeys) {
+            if (m_prevActiveKeys.find(midi) == m_prevActiveKeys.end()) {
+                spawnForKey(midi, handFlag, true);
+            }
+        }
+        // Softer continuous stream on sustained keys
+        m_emitAccum += double(dt);
+        const double emitInterval = (m_particleEffect == 1) ? 0.045
+            : (m_particleEffect == 3) ? 0.085
+            : (m_particleEffect == 5) ? 0.075 : 999.0;
+        if (m_emitAccum >= emitInterval) {
+            m_emitAccum = 0.0;
+            for (const auto& [midi, handFlag] : activeKeys) {
+                spawnForKey(midi, handFlag, false);
+            }
+        }
+    }
+    m_prevActiveKeys = activeKeys;
+
+    painter->save();
+    painter->setClipRect(rollRect);
+
+    // Draw continuous contact glow bar under active keys when effect == Brillo (2)
+    if (m_particleEffect == 2) {
+        for (const auto& [midi, handFlag] : activeKeys) {
+            auto it = m_keyRectByMidi.find(midi);
+            if (it == m_keyRectByMidi.end()) {
+                continue;
+            }
+            const QRectF& kr = it->second;
+            const QColor baseCol = ((handFlag & 1) != 0) ? m_accentColor : m_leftHandColor;
+            const qreal r = std::max(14.0, kr.width() * 1.1);
+            QRadialGradient rg(QPointF(kr.center().x(), rollRect.bottom()), r);
+            QColor c0 = baseCol.lighter(155);
+            c0.setAlpha(205);
+            QColor c1 = baseCol;
+            c1.setAlpha(95);
+            QColor c2 = baseCol;
+            c2.setAlpha(0);
+            rg.setColorAt(0.0, c0);
+            rg.setColorAt(0.45, c1);
+            rg.setColorAt(1.0, c2);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(rg);
+            painter->drawEllipse(QPointF(kr.center().x(), rollRect.bottom()), r, r * 0.72);
+        }
+    }
+
+    for (Particle& p : m_particles) {
+        if (!p.alive) {
+            continue;
+        }
+        p.age += dt;
+        if (p.age >= p.life) {
+            p.alive = false;
+            continue;
+        }
+        const float t = p.age / p.life;
+        const float invT = 1.0f - t;
+        const QColor baseCol = p.isRight ? m_accentColor : m_leftHandColor;
+
+        switch (p.kind) {
+        case 1: { // Chispas (Sparks)
+            p.vy += 260.0f * dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            const QColor tailCol(baseCol.red(), baseCol.green(), baseCol.blue(), qRound(225 * invT));
+            const QPointF pNow(p.x, p.y);
+            const QPointF pPrev(p.x - p.vx * 0.028f, p.y - p.vy * 0.028f);
+            painter->setPen(QPen(tailCol, p.size * 0.9f, Qt::SolidLine, Qt::RoundCap));
+            painter->drawLine(pPrev, pNow);
+
+            QColor core = baseCol.lighter(160);
+            core.setAlpha(qRound(250 * invT));
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(core);
+            painter->drawEllipse(pNow, p.size * 0.65f, p.size * 0.65f);
+            break;
+        }
+        case 2: { // Brillo burst
+            const float rad = p.size + (p.maxSize - p.size) * t;
+            QRadialGradient rg(QPointF(p.x, p.y), rad);
+            QColor c0 = baseCol.lighter(165);
+            c0.setAlpha(qRound(175 * invT * invT));
+            QColor c1 = baseCol;
+            c1.setAlpha(0);
+            rg.setColorAt(0.0, c0);
+            rg.setColorAt(1.0, c1);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(rg);
+            painter->drawEllipse(QPointF(p.x, p.y), rad, rad * 0.72f);
+            break;
+        }
+        case 3: { // Humo (Smoke)
+            p.x += (p.vx + std::sin(p.age * 3.0f + p.phase) * 14.0f) * dt;
+            p.y += p.vy * dt;
+            const float rad = p.size + (p.maxSize - p.size) * t;
+            QColor c = baseCol.lighter(115);
+            c.setAlpha(qRound(68 * invT * (0.4f + 0.6f * std::min(1.0f, t * 4.0f))));
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(c);
+            painter->drawEllipse(QPointF(p.x, p.y), rad, rad);
+            break;
+        }
+        case 4: { // Ondas (Ripples) - gentle fade & thinner stroke
+            const float easeOut = 1.0f - invT * invT;
+            const float rad = p.size + (p.maxSize - p.size) * easeOut;
+            QColor ringCol = baseCol.lighter(135);
+            ringCol.setAlpha(qRound(185 * invT));
+            painter->setPen(QPen(ringCol, std::max(1.1f, 2.0f * invT)));
+            painter->setBrush(Qt::NoBrush);
+            painter->drawEllipse(QPointF(p.x, p.y), rad, rad * 0.52f);
+            break;
+        }
+        case 5: { // Brasas (Embers)
+            p.x += (p.vx + std::sin(p.age * 4.5f + p.phase) * 28.0f) * dt;
+            p.y += p.vy * dt;
+            const float twinkle = 0.7f + 0.3f * std::sin(p.age * 16.0f + p.phase);
+            QColor halo = baseCol;
+            halo.setAlpha(qRound(115 * invT * twinkle));
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(halo);
+            painter->drawEllipse(QPointF(p.x, p.y), p.size * 2.1f, p.size * 2.1f);
+
+            QColor core = baseCol.lighter(170);
+            core.setAlpha(qRound(245 * invT * twinkle));
+            painter->setBrush(core);
+            painter->drawEllipse(QPointF(p.x, p.y), p.size * 0.78f, p.size * 0.78f);
+            break;
+        }
+        default:
+            p.alive = false;
+            break;
+        }
+    }
+
+    painter->restore();
+}
+
 void PianoRollView::paintKeyboard(QPainter* painter, const QRectF& keyboardRect, const std::unordered_map<int, int>& activeKeys)
 {
     painter->save();
@@ -971,6 +1396,9 @@ void PianoRollView::paintKeyboard(QPainter* painter, const QRectF& keyboardRect,
     // Matches native PianoKeyboardView background & key bevel aesthetic
     painter->fillRect(keyboardRect, QColor(36, 36, 39));
 
+    const bool eng = useEnglishLabels();
+    const bool useFlats = (activeKeyAtMs(currentDisplayMs()) < 0);
+
     QFont cFont;
     if (uiConfiguration()) {
         cFont.setFamily(QString::fromStdString(uiConfiguration()->fontFamily()));
@@ -978,6 +1406,29 @@ void PianoRollView::paintKeyboard(QPainter* painter, const QRectF& keyboardRect,
     } else {
         cFont.setPixelSize(9);
     }
+
+    QFont keyFont(QStringLiteral("Poppins"));
+    keyFont.setBold(true);
+    QFont keyAccFont(QStringLiteral("Leland Text"));
+
+    static const char* const WHITE_SOLF[12] = {
+        "Do", "", "Re", "", "Mi", "Fa", "", "Sol", "", "La", "", "Si"
+    };
+    static const char* const WHITE_ENG[12] = {
+        "C", "", "D", "", "E", "F", "", "G", "", "A", "", "B"
+    };
+    static const char* const BLACK_SOLF_SHARP[12] = {
+        "", "Do", "", "Re", "", "", "Fa", "", "Sol", "", "La", ""
+    };
+    static const char* const BLACK_SOLF_FLAT[12] = {
+        "", "Re", "", "Mi", "", "", "Sol", "", "La", "", "Si", ""
+    };
+    static const char* const BLACK_ENG_SHARP[12] = {
+        "", "C", "", "D", "", "", "F", "", "G", "", "A", ""
+    };
+    static const char* const BLACK_ENG_FLAT[12] = {
+        "", "D", "", "E", "", "", "G", "", "A", "", "B", ""
+    };
 
     // White keys (native Qt::white mixed with theme accentColor / left-hand teal)
     for (const KeyGeometry& kg : m_keys) {
@@ -1000,11 +1451,32 @@ void PianoRollView::paintKeyboard(QPainter* painter, const QRectF& keyboardRect,
         painter->setBrush(fill);
         painter->drawRoundedRect(kg.rect.adjusted(0.0, 0.0, -0.5, -1.0), 1.5, 1.5);
 
-        if (kg.midi % 12 == 0 && kg.rect.width() >= 15.0) {
+        const int pc = ((kg.midi % 12) + 12) % 12;
+        if (m_showKeyLabels) {
+            const int pxSize = std::clamp(int(std::min(kg.rect.width() * 0.42, 11.5)), 7, 11);
+            keyFont.setPixelSize(pxSize);
+            const QFontMetricsF fm(keyFont);
+            const QString baseLbl = QString::fromLatin1(eng ? WHITE_ENG[pc] : WHITE_SOLF[pc]);
+            QString lbl = baseLbl;
+            if (pc == 0) {
+                const int octave = (kg.midi / 12) - 1;
+                const QString withOct = QStringLiteral("%1%2").arg(baseLbl).arg(octave);
+                if (fm.horizontalAdvance(withOct) <= kg.rect.width() - 2.0) {
+                    lbl = withOct;
+                }
+            }
+            if (kg.rect.width() >= 11.0 && fm.horizontalAdvance(lbl) <= kg.rect.width() - 1.5) {
+                painter->setFont(keyFont);
+                const QColor txtColor = flags ? contrastingTextColor(fill)
+                    : (pc == 0 ? QColor(52, 56, 64) : QColor(102, 108, 118));
+                painter->setPen(txtColor);
+                painter->drawText(kg.rect.adjusted(0.0, 0.0, 0.0, -4.0), Qt::AlignHCenter | Qt::AlignBottom, lbl);
+            }
+        } else if (pc == 0 && kg.rect.width() >= 15.0) {
             const int octave = (kg.midi / 12) - 1;
             painter->setFont(cFont);
             painter->setPen(flags ? contrastingTextColor(fill) : QColor(110, 114, 120));
-            const QString lbl = useEnglishLabels() ? QStringLiteral("C%1").arg(octave) : QStringLiteral("Do%1").arg(octave);
+            const QString lbl = eng ? QStringLiteral("C%1").arg(octave) : QStringLiteral("Do%1").arg(octave);
             painter->drawText(kg.rect.adjusted(0.0, 0.0, 0.0, -4.0), Qt::AlignHCenter | Qt::AlignBottom, lbl);
         }
     }
@@ -1044,6 +1516,83 @@ void PianoRollView::paintKeyboard(QPainter* painter, const QRectF& keyboardRect,
         painter->setPen(Qt::NoPen);
         painter->setBrush(topFill);
         painter->drawRoundedRect(topRect.adjusted(0.8, 0.6, -0.8, 0.0), 1.0, 1.0);
+
+        if (m_showKeyLabels && topRect.width() >= 12.0) {
+            const int pc = ((kg.midi % 12) + 12) % 12;
+            const char* const* sharpTbl = eng ? BLACK_ENG_SHARP : BLACK_SOLF_SHARP;
+            const char* const* flatTbl = eng ? BLACK_ENG_FLAT : BLACK_SOLF_FLAT;
+
+            const QString sharpBase = QString::fromLatin1(sharpTbl[pc]);
+            const QString flatBase = QString::fromLatin1(flatTbl[pc]);
+            const QString sharpAcc = QStringLiteral(u"\u266F");
+            const QString flatAcc = QStringLiteral(u"\u266D");
+
+            // Show the key-signature-preferred spelling on top, secondary enharmonic underneath
+            const QString topBase = useFlats ? flatBase : sharpBase;
+            const QString topAcc = useFlats ? flatAcc : sharpAcc;
+            const QString botBase = useFlats ? sharpBase : flatBase;
+            const QString botAcc = useFlats ? sharpAcc : flatAcc;
+
+            const bool drawBoth = topRect.height() >= 26.0;
+            const qreal maxPx = drawBoth ? std::min(topRect.width() * 0.42, 9.5) : std::min(topRect.width() * 0.44, 10.5);
+            int pxSize = std::clamp(int(maxPx), 7, 10);
+
+            auto measureLabel = [&](const QString& b, const QString& a, int sz, qreal gap,
+                                    qreal& outBW, qreal& outAW, qreal& outTW) {
+                keyFont.setPixelSize(sz);
+                keyAccFont.setPixelSize(std::max(sz + 1, 8));
+                QFontMetricsF fmB(keyFont);
+                QFontMetricsF fmA(keyAccFont);
+                outBW = fmB.horizontalAdvance(b);
+                outAW = fmA.horizontalAdvance(a);
+                outTW = outBW + gap + outAW;
+            };
+
+            qreal topBW = 0, topAW = 0, topTW = 0;
+            qreal botBW = 0, botAW = 0, botTW = 0;
+            qreal gap = 0.4;
+            measureLabel(topBase, topAcc, pxSize, gap, topBW, topAW, topTW);
+            measureLabel(botBase, botAcc, pxSize, gap, botBW, botAW, botTW);
+
+            if (std::max(topTW, botTW) > topRect.width() - 1.5 && pxSize > 7) {
+                pxSize = 7;
+                gap = 0.2;
+                measureLabel(topBase, topAcc, pxSize, gap, topBW, topAW, topTW);
+                measureLabel(botBase, botAcc, pxSize, gap, botBW, botAW, botTW);
+            }
+
+            if (topTW <= topRect.width() - 1.0) {
+                const QColor primaryCol = contrastingTextColor(topFill);
+                QColor secondaryCol = primaryCol;
+                secondaryCol.setAlpha(200);
+
+                keyFont.setPixelSize(pxSize);
+                keyAccFont.setPixelSize(std::max(pxSize + 1, 8));
+
+                auto drawPair = [&](const QString& b, const QString& a, qreal bW, qreal tW,
+                                    qreal baseY, const QColor& col) {
+                    if (tW > topRect.width() - 1.0) {
+                        return;
+                    }
+                    painter->setPen(col);
+                    const qreal startX = topRect.center().x() - tW * 0.5;
+                    painter->setFont(keyFont);
+                    painter->drawText(QPointF(startX, baseY), b);
+                    painter->setFont(keyAccFont);
+                    painter->drawText(QPointF(startX + bW + gap, baseY - 0.5), a);
+                };
+
+                if (drawBoth && botTW <= topRect.width() - 1.0) {
+                    const qreal lineStep = std::clamp(topRect.height() * 0.34, double(pxSize + 2.5), 14.0);
+                    const qreal botY = topRect.bottom() - 3.5;
+                    const qreal topY = botY - lineStep;
+                    drawPair(topBase, topAcc, topBW, topTW, topY, primaryCol);
+                    drawPair(botBase, botAcc, botBW, botTW, botY, secondaryCol);
+                } else {
+                    drawPair(topBase, topAcc, topBW, topTW, topRect.bottom() - 4.0, primaryCol);
+                }
+            }
+        }
     }
 
     // Thin horizontal scrollbar strip when zoomed in wider than the panel

@@ -109,6 +109,28 @@ DockPage {
     ]
 
     property var notationView: null
+    property string pendingLayoutPreset: ""
+
+    Timer {
+        id: layoutPresetResizeTimer
+        interval: 90
+        repeat: false
+        onTriggered: {
+            var preset = root.pendingLayoutPreset
+            var winH = Math.max(600, ui.rootItem ? ui.rootItem.height : root.height)
+
+            if (preset === "study" && pianoRollPanel.isOpen()) {
+                var studyH = Math.max(200, Math.min(320, Math.round(winH * 0.28)))
+                pianoRollPanel.resize(pianoRollPanel.width, studyH)
+            } else if (preset === "practice" && pianoRollPanel.isOpen()) {
+                var practiceH = Math.max(380, Math.min(2160, Math.round(winH * 0.56)))
+                pianoRollPanel.resize(pianoRollPanel.width, practiceH)
+            } else if (preset === "mixing" && mixerPanel.isOpen()) {
+                var mixingH = Math.max(240, Math.min(420, Math.round(winH * 0.34)))
+                mixerPanel.resize(mixerPanel.width, mixingH)
+            }
+        }
+    }
 
     mainToolBars: [
         DockToolBar {
@@ -239,6 +261,41 @@ DockPage {
 
                 navigationPanel.section: noteInputBar.navigationSection
                 navigationPanel.order: 1
+            }
+
+            rightContentComponent: Component {
+                StyledDropdown {
+                    id: layoutPresetDropdown
+
+                    width: 156
+                    height: 28
+
+                    model: [
+                        { "text": qsTrc("appshell", "Edición clásica"), "value": "classic" },
+                        { "text": qsTrc("appshell", "Estudio / Lectura"), "value": "study" },
+                        { "text": qsTrc("appshell", "Práctica / Cascada"), "value": "practice" },
+                        { "text": qsTrc("appshell", "Mezcla y sonido"), "value": "mixing" },
+                        { "text": qsTrc("appshell", "Pantalla limpia"), "value": "clean" }
+                    ]
+
+                    textRole: "text"
+                    valueRole: "value"
+                    currentIndex: Math.max(0, indexOfValue(root.pageModel.currentLayoutPreset))
+
+                    navigation.panel: NavigationPanel {
+                        name: "LayoutPresetBar"
+                        enabled: layoutPresetDropdown.enabled && layoutPresetDropdown.visible
+                        section: noteInputBar.navigationSection
+                        order: 2
+                        accessible.name: qsTrc("appshell", "Disposición de pantalla")
+                    }
+
+                    onActivated: function(index, value) {
+                        root.pageModel.applyLayoutPreset(value)
+                        root.pendingLayoutPreset = value
+                        layoutPresetResizeTimer.restart()
+                    }
+                }
             }
         }
     ]

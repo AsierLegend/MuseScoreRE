@@ -1063,6 +1063,14 @@ void SystemLayout::layoutHarmonies(const std::vector<Harmony*> harmonies, System
         return;
     }
 
+    if (ctx.conf().isMode(LayoutMode::LINE)) {
+        for (Harmony* harmony : harmonies) {
+            autoplaceHarmony(harmony);
+            harmony->mutldata()->moveY(-1.3 * harmony->spatium());
+        }
+        return;
+    }
+
     // Only vertically align one chord symbol per tick & staff
     std::set<std::pair<Fraction, staff_idx_t> > harmonyPositions;
     std::vector<EngravingItem*> harmonyItemsAlign;

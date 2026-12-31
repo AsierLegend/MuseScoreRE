@@ -126,7 +126,7 @@ ColumnLayout {
                 color: ui.theme.strokeColor
             }
 
-            // Range toggle (Auto / 88 keys) + Zoom reset
+            // Range toggle (Auto / 88 keys) + Key labels toggle + Zoom reset
             Row {
                 spacing: 3
 
@@ -138,6 +138,48 @@ ColumnLayout {
                     margins: 8
                     accentButton: pianoRollView.full88Keys
                     onClicked: pianoRollView.full88Keys = !pianoRollView.full88Keys
+                }
+
+                FlatButton {
+                    text: "Teclas"
+                    height: 26
+                    isNarrow: true
+                    minWidth: 0
+                    margins: 8
+                    accentButton: pianoRollView.showKeyLabels
+                    transparent: !pianoRollView.showKeyLabels
+                    onClicked: pianoRollView.showKeyLabels = !pianoRollView.showKeyLabels
+                }
+
+                FlatButton {
+                    text: "Iluminar"
+                    height: 26
+                    isNarrow: true
+                    minWidth: 0
+                    margins: 8
+                    accentButton: pianoRollView.highlightScoreNotes
+                    transparent: !pianoRollView.highlightScoreNotes
+                    onClicked: pianoRollView.highlightScoreNotes = !pianoRollView.highlightScoreNotes
+                }
+
+                StyledDropdown {
+                    id: particleDropdown
+                    height: 26
+                    width: 112
+                    textRole: "label"
+                    valueRole: "value"
+                    currentIndex: Math.max(0, Math.min(5, pianoRollView.particleEffect))
+                    model: [
+                        { label: "Sin efectos", value: 0 },
+                        { label: "Chispas", value: 1 },
+                        { label: "Brillo", value: 2 },
+                        { label: "Humo", value: 3 },
+                        { label: "Ondas", value: 4 },
+                        { label: "Brasas", value: 5 }
+                    ]
+                    onActivated: function(index, value) {
+                        pianoRollView.particleEffect = value
+                    }
                 }
 
                 FlatButton {

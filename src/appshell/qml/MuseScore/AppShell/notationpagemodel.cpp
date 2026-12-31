@@ -47,6 +47,89 @@ bool NotationPageModel::isBraillePanelVisible() const
     return brailleConfiguration()->braillePanelEnabled();
 }
 
+QString NotationPageModel::currentLayoutPreset() const
+{
+    return m_currentLayoutPreset;
+}
+
+void NotationPageModel::applyLayoutPreset(const QString& presetId)
+{
+    TRACEFUNC;
+
+    muse::dock::IDockWindow* window = dockWindowProvider()->window();
+    if (!window) {
+        return;
+    }
+
+    const QStringList allPanels = {
+        PALETTES_PANEL_NAME,
+        LAYOUT_PANEL_NAME,
+        INSPECTOR_PANEL_NAME,
+        SELECTION_FILTERS_PANEL_NAME,
+        UNDO_HISTORY_PANEL_NAME,
+        MIXER_PANEL_NAME,
+        PIANO_KEYBOARD_PANEL_NAME,
+        PIANO_ROLL_PANEL_NAME,
+        TIMELINE_PANEL_NAME,
+        DRUMSET_PANEL_NAME,
+        PERCUSSION_PANEL_NAME
+    };
+
+    auto closePanel = [window](const QString& name) {
+        if (window->isDockOpen(name)) {
+            window->setDockOpen(name, false);
+        }
+    };
+
+    auto openDockedPanel = [window](const QString& name) {
+        if (window->isDockFloating(name)) {
+            window->toggleDockFloating(name);
+        }
+        window->setDockOpen(name, true);
+    };
+
+    // Keep current view mode (Continuous/Page) untouched.
+    // Opening a pair of panels in the same group/location auto-tabs them via DockPageView::findPanelForTab.
+    if (presetId == QLatin1String("classic")) {
+        for (const QString& name : allPanels) {
+            if (name != PALETTES_PANEL_NAME && name != INSPECTOR_PANEL_NAME) {
+                closePanel(name);
+            }
+        }
+
+        openDockedPanel(PALETTES_PANEL_NAME);
+        openDockedPanel(INSPECTOR_PANEL_NAME);
+    } else if (presetId == QLatin1String("study") || presetId == QLatin1String("practice")) {
+        for (const QString& name : allPanels) {
+            if (name != PIANO_ROLL_PANEL_NAME) {
+                closePanel(name);
+            }
+        }
+
+        openDockedPanel(PIANO_ROLL_PANEL_NAME);
+    } else if (presetId == QLatin1String("mixing")) {
+        for (const QString& name : allPanels) {
+            if (name != MIXER_PANEL_NAME && name != PIANO_ROLL_PANEL_NAME) {
+                closePanel(name);
+            }
+        }
+
+        openDockedPanel(MIXER_PANEL_NAME);
+        openDockedPanel(PIANO_ROLL_PANEL_NAME);
+    } else if (presetId == QLatin1String("clean")) {
+        for (const QString& name : allPanels) {
+            closePanel(name);
+        }
+    } else {
+        return;
+    }
+
+    if (m_currentLayoutPreset != presetId) {
+        m_currentLayoutPreset = presetId;
+        emit currentLayoutPresetChanged();
+    }
+}
+
 void NotationPageModel::init()
 {
     TRACEFUNC;

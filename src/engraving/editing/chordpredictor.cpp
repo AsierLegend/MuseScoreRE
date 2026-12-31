@@ -1665,9 +1665,9 @@ static bool isGeneratedKeyMarker(const EngravingItem* item)
         return false;
     }
     const String txt = st->plainText().simplified();
-    // Matches "(→ )?<noteName> (Mayor|menor|Major|minor)"
+    // Matches "(→ )?<noteName> (Mayor|menor|Major|minor)" (ASCII b/# and Unicode ♭/♯)
     static const std::wregex KEY_MARKER_RE(
-        L"^(\u2192\\s+)?([A-G]|Do|Re|Mi|Fa|Sol|La|Si)[\u266D\u266F]?\\s+(Mayor|menor|Major|minor)$");
+        L"^(\u2192\\s+)?([A-G]|Do|Re|Mi|Fa|Sol|La|Si)[b#\u266D\u266F]?\\s+(Mayor|menor|Major|minor)$");
     return std::regex_match(txt.toStdWString(), KEY_MARKER_RE);
 }
 
@@ -1689,7 +1689,9 @@ static int tonicTpcForKey(int tonicPc, bool isMinor)
 static String formatKeyMarkerText(int tonicPc, bool isMinor, NoteSpellingType spelling, bool isChange)
 {
     const int tpc = tonicTpcForKey(tonicPc, isMinor);
-    const String name = tpc2name(tpc, spelling, NoteCaseType::CAPITAL);
+    String name = tpc2name(tpc, spelling, NoteCaseType::CAPITAL);
+    name.replace(u"b", u"\u266D");
+    name.replace(u"#", u"\u266F");
     String modeStr;
     if (spelling == NoteSpellingType::SOLFEGGIO) {
         modeStr = isMinor ? u"menor" : u"Mayor";

@@ -21,6 +21,31 @@
  */
 #include "abstractnotationpaintview.h"
 
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include <QElapsedTimer>
+#include <QFontMetricsF>
+#include <QPainterPath>
+#include <QQuickWindow>
+#include <QScreen>
+#include <QTimer>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
+#include "engraving/dom/chord.h"
+#include "engraving/dom/measure.h"
+#include "engraving/dom/note.h"
+#include "engraving/dom/repeatlist.h"
+#include "engraving/dom/score.h"
+#include "engraving/dom/segment.h"
+#include "engraving/dom/tie.h"
+#include "pianoroll/pianorollview.h"
+
 #include <QCursor>
 #include <QPainter>
 #include <QMimeData>
@@ -37,6 +62,188 @@ using namespace muse::draw;
 using namespace muse::actions;
 
 static constexpr qreal SCROLL_LIMIT_OFF_OVERSCROLL_FACTOR = 0.75;
+
+namespace {
+class HighlightOverlayItem final : public QQuickPaintedItem
+{
+public:
+    std::function<void(QPainter*)> paintFn;
+
+    explicit HighlightOverlayItem(QQuickItem* parent = nullptr)
+        : QQuickPaintedItem(parent)
+    {
+        setFlag(ItemHasContents, true);
+        setEnabled(false);
+        setAcceptedMouseButtons(Qt::NoButton);
+        setAntialiasing(true);
+        setZ(1.0);
+        setOpaquePainting(false);
+    }
+
+    void paint(QPainter* p) override
+    {
+        if (paintFn) {
+            paintFn(p);
+        }
+    }
+};
+
+struct HighlightClock {
+    double anchorMs = 0.0;
+    double displayMs = 0.0;
+    bool hasDisplay = false;
+    bool isPrinting = false;
+    Transform viewMatrix;
+    qreal guiScaling = 1.0;
+    RectF cursorRectLog;
+    QColor accent { 56, 132, 244 };
+    QColor leftColor { 42, 157, 143 };
+    HighlightOverlayItem* overlay = nullptr;
+    QRectF lastDirtyRect;
+    QRectF curDirtyRect;
+    QElapsedTimer elapsed;
+    QElapsedTimer frameTimer;
+    QTimer timer;
+
+    double advanceDisplayMs()
+    {
+        const double audioNow = anchorMs + (elapsed.isValid() ? std::min(120.0, double(elapsed.elapsed())) : 0.0);
+        if (!hasDisplay) {
+            displayMs = audioNow;
+            hasDisplay = true;
+            frameTimer.restart();
+            return displayMs;
+        }
+        const double dt = frameTimer.isValid() ? std::clamp(double(frameTimer.nsecsElapsed()) * 1e-6, 0.0, 50.0) : 0.0;
+        frameTimer.restart();
+        const double err = audioNow - (displayMs + dt);
+        if (std::abs(err) > 120.0) {
+            displayMs = audioNow;
+        } else {
+            displayMs += dt + err * 0.16;
+        }
+        return displayMs;
+    }
+
+    void reset(double posMs)
+    {
+        anchorMs = std::max(0.0, posMs);
+        displayMs = anchorMs;
+        hasDisplay = true;
+        elapsed.restart();
+        frameTimer.restart();
+    }
+};
+
+std::unordered_map<const AbstractNotationPaintView*, std::unique_ptr<HighlightClock>> s_highlightClocks;
+
+static bool isWindowRenderingActive(const QQuickItem* item)
+{
+    if (!item || !item->isVisible()) {
+        return false;
+    }
+    const QQuickWindow* w = item->window();
+    if (!w || !w->isExposed() || w->visibility() == QWindow::Minimized) {
+        return false;
+    }
+    if (w->isActive()) {
+        return true;
+    }
+#ifdef Q_OS_WIN
+    HWND selfHwnd = reinterpret_cast<HWND>(w->winId());
+    HWND fgHwnd = GetForegroundWindow();
+    if (!fgHwnd || fgHwnd == selfHwnd) {
+        return true;
+    }
+    // Pause only when another window on the same monitor is maximized/fullscreen covering MuseScore
+    if (MonitorFromWindow(fgHwnd, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(selfHwnd, MONITOR_DEFAULTTONEAREST)) {
+        if (IsZoomed(fgHwnd)) {
+            return false;
+        }
+        RECT fgRect {}, selfRect {};
+        if (GetWindowRect(fgHwnd, &fgRect) && GetWindowRect(selfHwnd, &selfRect)) {
+            if (fgRect.left <= selfRect.left && fgRect.top <= selfRect.top
+                && fgRect.right >= selfRect.right && fgRect.bottom >= selfRect.bottom) {
+                return false;
+            }
+        }
+    }
+    return true;
+#else
+    return true;
+#endif
+}
+
+static int refreshIntervalMsForItem(const QQuickItem* item)
+{
+    qreal hz = 60.0;
+    if (item && item->window() && item->window()->screen()) {
+        const qreal r = item->window()->screen()->refreshRate();
+        if (r >= 24.0) {
+            hz = r;
+        }
+    }
+    return std::max(1, int(std::floor(1000.0 / hz)));
+}
+
+static HighlightClock* getOrCreateHighlightClock(AbstractNotationPaintView* view,
+                                                 std::function<bool()> isActive,
+                                                 std::function<void(QPainter*)> paintFn)
+{
+    auto& clk = s_highlightClocks[view];
+    if (!clk) {
+        clk = std::make_unique<HighlightClock>();
+        clk->overlay = new HighlightOverlayItem(view);
+        clk->overlay->setVisible(false);
+        clk->overlay->paintFn = std::move(paintFn);
+        clk->timer.setInterval(refreshIntervalMsForItem(view));
+        clk->timer.setTimerType(Qt::PreciseTimer);
+        QObject::connect(&clk->timer, &QTimer::timeout, view, [view, isActive = std::move(isActive)]() {
+            auto it = s_highlightClocks.find(view);
+            if (it == s_highlightClocks.end() || !it->second) {
+                return;
+            }
+            HighlightClock* c = it->second.get();
+            if (isActive()) {
+                if (!isWindowRenderingActive(view)) {
+                    // Window is unfocused/minimized/hidden: keep playback clock synced without rendering
+                    return;
+                }
+                const int targetMs = refreshIntervalMsForItem(view);
+                if (c->timer.interval() != targetMs) {
+                    c->timer.setInterval(targetMs);
+                }
+                if (c->overlay) {
+                    if (c->overlay->width() != view->width() || c->overlay->height() != view->height()) {
+                        c->overlay->setSize(QSizeF(view->width(), view->height()));
+                        c->lastDirtyRect = QRectF();
+                    }
+                    c->overlay->setVisible(true);
+                    if (c->lastDirtyRect.isValid() && !c->lastDirtyRect.isEmpty()) {
+                        c->overlay->update(c->lastDirtyRect.toAlignedRect());
+                    } else {
+                        c->overlay->update();
+                    }
+                }
+            } else {
+                c->timer.stop();
+                if (c->overlay) {
+                    c->overlay->setVisible(false);
+                }
+            }
+        });
+    } else {
+        if (paintFn && clk->overlay && !clk->overlay->paintFn) {
+            clk->overlay->paintFn = std::move(paintFn);
+        }
+        const int targetMs = refreshIntervalMsForItem(view);
+        if (clk->timer.interval() != targetMs) {
+            clk->timer.setInterval(targetMs);
+        }
+    }
+    return clk.get();
+}
+}
 
 static void compensateFloatPart(RectF& rect)
 {
@@ -69,6 +276,8 @@ AbstractNotationPaintView::AbstractNotationPaintView(QQuickItem* parent)
 
 AbstractNotationPaintView::~AbstractNotationPaintView()
 {
+    s_highlightClocks.erase(this);
+
     if (m_notation && isMainView()) {
         m_notation->accessibility()->setMapToScreenFunc(nullptr);
         m_notation->interaction()->setGetViewRectFunc(nullptr);
@@ -675,6 +884,499 @@ void AbstractNotationPaintView::paint(QPainter* qp)
     bool isPrinting = publishMode() || m_inputController->readonly();
     notation()->painting()->paintView(painter, toLogical(rect), isPrinting);
 
+    // Separate lightweight overlay layer for playback cursor + note/slur/tie glow
+    // so playback animation runs at native display Hz without re-rendering the score on CPU!
+    if (!isPrinting && playbackController() && playbackController()->isPlaying()
+        && notationPlayback() && PianoRollView::isScoreNoteHighlightEnabled()) {
+        HighlightClock* clk = getOrCreateHighlightClock(
+            this,
+            [this]() {
+                return isVisible() && playbackController() && playbackController()->isPlaying()
+                    && notationPlayback() && PianoRollView::isScoreNoteHighlightEnabled();
+            },
+            [this](QPainter* oqp) {
+                auto it = s_highlightClocks.find(this);
+                if (it == s_highlightClocks.end() || !it->second) {
+                    return;
+                }
+                HighlightClock* c = it->second.get();
+                if (c->isPrinting || !playbackController() || !playbackController()->isPlaying()
+                    || !notationPlayback() || !PianoRollView::isScoreNoteHighlightEnabled()) {
+                    return;
+                }
+                mu::engraving::Score* score = notationElements() ? notationElements()->msScore() : nullptr;
+                if (!score) {
+                    return;
+                }
+                if (!c->elapsed.isValid()) {
+                    c->reset(double(globalContext()->playbackState()->playbackPosition()) * 1000.0);
+                }
+                const double nowMs = c->advanceDisplayMs();
+                INotationPlaybackPtr np = notationPlayback();
+                const RectF logicalRect = toLogical(RectF(0.0, 0.0, width(), height()));
+                const QColor accent = c->accent;
+                const QColor leftColor = c->leftColor;
+                const Transform viewMatrix = c->viewMatrix;
+                const qreal guiScalingVal = c->guiScaling;
+                Transform guiScalingComp;
+                guiScalingComp.scale(guiScalingVal, guiScalingVal);
+
+                if (m_playbackCursorItem) {
+                    m_playbackCursorItem->setOpacity(0.45);
+                }
+
+                const int curUtick = np->secToPlayedTick(nowMs / 1000.0);
+                const int curTick = np->secToTick(nowMs / 1000.0);
+                const int utickOffset = curUtick - curTick;
+                const mu::engraving::Measure* curM = score->tick2measure(
+                    mu::engraving::Fraction::fromTicks(std::max(0, curTick)));
+                if (!curM) {
+                    return;
+                }
+
+                bool hasSmoothCursor = false;
+                qreal smoothCursorLogX = 0.0;
+                const RectF cursorRectLog = (m_playbackCursor && m_playbackCursor->visible())
+                    ? m_playbackCursor->rect() : c->cursorRectLog;
+                const bool hasCursorRect = !cursorRectLog.isNull() && cursorRectLog.height() > 1.0;
+
+                {
+                    const mu::engraving::Segment* prevSeg = nullptr;
+                    const mu::engraving::Segment* nextSeg = nullptr;
+                    auto scanMeasure = [&](const mu::engraving::Measure* mm) {
+                        for (const mu::engraving::Segment* s = mm->first(mu::engraving::SegmentType::ChordRest);
+                             s; s = s->next(mu::engraving::SegmentType::ChordRest)) {
+                            const int st = s->tick().ticks();
+                            if (st <= curTick) {
+                                prevSeg = s;
+                            } else if (!nextSeg) {
+                                nextSeg = s;
+                                return;
+                            }
+                        }
+                    };
+                    scanMeasure(curM);
+                    if (!nextSeg && curM->nextMeasure() && curM->nextMeasure()->system() == curM->system()) {
+                        scanMeasure(curM->nextMeasure());
+                    }
+                    if (prevSeg) {
+                        const double prevMs = np->playedTickToSec(
+                            std::max(0, prevSeg->tick().ticks() + utickOffset)) * 1000.0;
+                        const qreal prevX = prevSeg->pagePos().x() + prevSeg->width() * 0.5;
+                        if (nextSeg && nextSeg->measure() && prevSeg->measure()
+                            && nextSeg->measure()->system() == prevSeg->measure()->system()) {
+                            const double nextMs = np->playedTickToSec(
+                                std::max(0, nextSeg->tick().ticks() + utickOffset)) * 1000.0;
+                            const qreal nextX = nextSeg->pagePos().x() + nextSeg->width() * 0.5;
+                            const double frac = (nextMs > prevMs)
+                                ? std::clamp((nowMs - prevMs) / (nextMs - prevMs), 0.0, 1.0) : 0.0;
+                            smoothCursorLogX = prevX + (nextX - prevX) * frac;
+                        } else {
+                            smoothCursorLogX = prevX;
+                        }
+                        hasSmoothCursor = true;
+                    }
+                }
+
+                if (m_playbackCursorItem && hasSmoothCursor && hasCursorRect) {
+                    const QRectF baseCursor = fromLogical(cursorRectLog).toQRectF();
+                    const qreal w = std::max(std::round(baseCursor.width()), 1.0);
+                    const qreal screenX = fromLogical(PointF(smoothCursorLogX, 0.0)).x() - w * 0.5;
+                    const qreal maxX = std::max(0.0, width() - w);
+                    m_playbackCursorItem->setX(std::clamp(screenX, 0.0, maxX));
+                }
+
+                const auto nTracks = score->nstaves() * mu::engraving::VOICES;
+                const mu::engraving::Measure* startM = curM->prevMeasure() ? curM->prevMeasure() : curM;
+                const qreal spatium = score->style().spatium();
+                const QTransform fullTx = Transform::toQTransform(viewMatrix * guiScalingComp);
+                QRectF curBand;
+                if (hasCursorRect) {
+                    const QRectF scrCursor = fromLogical(cursorRectLog).toQRectF();
+                    const qreal bandPad = std::max(36.0, spatium * 4.0 * viewMatrix.m11());
+                    curBand = QRectF(0.0, scrCursor.top() - bandPad,
+                                     width(), scrCursor.height() + bandPad * 2.0)
+                        .intersected(QRectF(0.0, 0.0, width(), height()));
+                }
+                if (curBand.isValid() && c->lastDirtyRect.isValid()
+                    && !c->lastDirtyRect.contains(curBand)) {
+                    // System changed: union previous & new system strips so no old glow remains
+                    const QRectF unionR = c->lastDirtyRect.united(curBand);
+                    c->lastDirtyRect = curBand;
+                    c->overlay->update(unionR.toAlignedRect());
+                } else {
+                    c->lastDirtyRect = curBand;
+                }
+
+                oqp->save();
+                oqp->setWorldTransform(fullTx);
+                oqp->setRenderHint(QPainter::Antialiasing, true);
+
+                auto drawNoteGlow = [&](const RectF& nb, const QColor& col, double decayT, double intensity) {
+                    if (intensity <= 0.01 || !logicalRect.intersects(nb)) {
+                        return;
+                    }
+                    const double pulse = 1.0 + 0.18 * decayT * decayT * intensity;
+                    const qreal cx = nb.center().x();
+                    const qreal cy = nb.center().y();
+                    const qreal hw = nb.width() * 0.5 * pulse;
+                    const qreal hh = nb.height() * 0.5 * pulse;
+
+                    QColor halo = col;
+                    halo.setAlpha(qRound((75 + 85 * decayT) * intensity));
+                    oqp->setPen(Qt::NoPen);
+                    oqp->setBrush(halo);
+                    oqp->drawRoundedRect(QRectF(cx - hw * 1.28, cy - hh * 1.28, hw * 2.56, hh * 2.56),
+                                         hh * 0.72, hh * 0.72);
+
+                    QColor fill = col;
+                    fill.setAlpha(qRound((110 + 70 * decayT) * intensity));
+                    QColor border = col.lighter(125);
+                    border.setAlpha(qRound(235 * intensity));
+                    oqp->setPen(QPen(border, std::max(1.0, nb.height() * 0.09)));
+                    oqp->setBrush(fill);
+                    oqp->drawRoundedRect(QRectF(cx - hw, cy - hh, hw * 2.0, hh * 2.0),
+                                         hh * 0.45, hh * 0.45);
+                };
+
+                auto drawSlurTieCurveGlow = [&](const mu::engraving::SlurTie* st, double prog,
+                                                const QColor& col, double noteH, double alphaScale,
+                                                bool showLeadingDot = true) {
+                    if (!st || alphaScale <= 0.01 || prog <= 0.0) {
+                        return;
+                    }
+                    const auto& segs = st->spannerSegments();
+                    const size_t segCount = segs.size();
+                    for (size_t si = 0; si < segCount; ++si) {
+                        mu::engraving::SpannerSegment* ss = segs[si];
+                        if (!ss || (!ss->isTieSegment() && !ss->isSlurSegment())) {
+                            continue;
+                        }
+                        const mu::engraving::SlurTieSegment* sts = static_cast<const mu::engraving::SlurTieSegment*>(ss);
+                        const PointF base = sts->pagePos();
+                        const PointF p0 = base + sts->ups(mu::engraving::Grip::START).pos();
+                        const PointF c1 = base + sts->ups(mu::engraving::Grip::BEZIER1).pos();
+                        const PointF c2 = base + sts->ups(mu::engraving::Grip::BEZIER2).pos();
+                        const PointF p3 = base + sts->ups(mu::engraving::Grip::END).pos();
+
+                        const qreal pad = noteH * 3.0;
+                        const QRectF bounds = QRectF(p0.toQPointF(), p3.toQPointF())
+                            .normalized().adjusted(-pad, -pad, pad, pad);
+                        if (!logicalRect.intersects(RectF::fromQRectF(bounds))) {
+                            continue;
+                        }
+
+                        const mu::engraving::CubicBezier bez(p0, c1, c2, p3);
+                        double segProg = 0.0;
+                        const bool sameSystemAsCursor = hasSmoothCursor && hasCursorRect
+                            && showLeadingDot
+                            && bounds.bottom() >= cursorRectLog.top() - noteH * 6.0
+                            && bounds.top() <= cursorRectLog.bottom() + noteH * 6.0;
+                        if (sameSystemAsCursor && p3.x() > p0.x() + 0.5) {
+                            if (smoothCursorLogX <= p0.x()) {
+                                segProg = 0.0;
+                            } else if (smoothCursorLogX >= p3.x()) {
+                                segProg = 1.0;
+                            } else {
+                                double lo = 0.0;
+                                double hi = 1.0;
+                                for (int it = 0; it < 14; ++it) {
+                                    const double mid = (lo + hi) * 0.5;
+                                    if (bez.pointAtPercent(mid).x() < smoothCursorLogX) {
+                                        lo = mid;
+                                    } else {
+                                        hi = mid;
+                                    }
+                                }
+                                segProg = (lo + hi) * 0.5;
+                            }
+                        } else {
+                            const double segStart = double(si) / double(segCount);
+                            const double segEnd = double(si + 1) / double(segCount);
+                            if (prog <= segStart) {
+                                break;
+                            }
+                            segProg = std::clamp((prog - segStart) / (segEnd - segStart), 0.0, 1.0);
+                        }
+                        if (segProg <= 0.0) {
+                            continue;
+                        }
+
+                        constexpr int STEPS = 28;
+                        QPainterPath arcPath;
+                        arcPath.moveTo(p0.toQPointF());
+                        QPointF tipPt = p0.toQPointF();
+                        for (int k = 1; k <= STEPS; ++k) {
+                            const double t = segProg * (double(k) / double(STEPS));
+                            tipPt = bez.pointAtPercent(t).toQPointF();
+                            arcPath.lineTo(tipPt);
+                        }
+
+                        const qreal lineW = std::max(1.5, noteH * 0.22);
+                        QColor outerCol = col;
+                        outerCol.setAlpha(qRound(85 * alphaScale));
+                        oqp->setPen(QPen(outerCol, lineW * 2.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                        oqp->setBrush(Qt::NoBrush);
+                        oqp->drawPath(arcPath);
+
+                        QLinearGradient grad(p0.toQPointF(), tipPt);
+                        QColor cStart = col;
+                        cStart.setAlpha(qRound(120 * alphaScale));
+                        QColor cEnd = col.lighter(130);
+                        cEnd.setAlpha(qRound(240 * alphaScale));
+                        grad.setColorAt(0.0, cStart);
+                        grad.setColorAt(1.0, cEnd);
+                        oqp->setPen(QPen(QBrush(grad), lineW * 1.15, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                        oqp->drawPath(arcPath);
+
+                        if (showLeadingDot && segProg > 0.01 && segProg < 0.995 && alphaScale >= 0.99) {
+                            const qreal dotR = std::max(1.8, noteH * 0.25);
+                            QColor dotHalo = col;
+                            dotHalo.setAlpha(105);
+                            oqp->setPen(Qt::NoPen);
+                            oqp->setBrush(dotHalo);
+                            oqp->drawEllipse(tipPt, dotR * 2.0, dotR * 2.0);
+
+                            QColor dotCore = col.lighter(150);
+                            dotCore.setAlpha(245);
+                            oqp->setBrush(dotCore);
+                            oqp->drawEllipse(tipPt, dotR, dotR);
+                        }
+                    }
+                };
+
+                struct TieChainEntry {
+                    const mu::engraving::Note* note = nullptr;
+                    double sMs = 0.0;
+                    double eMs = 0.0;
+                };
+                std::unordered_set<const mu::engraving::Note*> visitedHeads;
+                const int startMTick = startM->tick().ticks();
+
+                for (const mu::engraving::Measure* m = startM; m && m != curM->nextMeasure(); m = m->nextMeasure()) {
+                    for (mu::engraving::Segment* seg = m->first(mu::engraving::SegmentType::ChordRest);
+                         seg; seg = seg->next(mu::engraving::SegmentType::ChordRest)) {
+                        const int sTick = seg->tick().ticks();
+                        if (sTick > curTick + 480) {
+                            break;
+                        }
+                        const int sUtick = std::max(0, sTick + utickOffset);
+                        const double segBaseMs = np->playedTickToSec(sUtick) * 1000.0;
+                        if (segBaseMs > nowMs + 260.0) {
+                            continue;
+                        }
+
+                        for (mu::engraving::track_idx_t tr = 0; tr < nTracks; ++tr) {
+                            mu::engraving::EngravingItem* el = seg->element(tr);
+                            if (!el || !el->isChord()) {
+                                continue;
+                            }
+                            const mu::engraving::Chord* chord = mu::engraving::toChord(el);
+                            if (chord->isGrace()) {
+                                continue;
+                            }
+                            const bool isRight = (tr / mu::engraving::VOICES) == 0;
+                            const QColor baseCol = isRight ? accent : leftColor;
+
+                            const auto& gBefore = chord->graceNotesBefore();
+                            if (!gBefore.empty()) {
+                                const double gCount = double(gBefore.size());
+                                const double gDurMs = std::clamp(65.0, 45.0, 220.0 / gCount);
+                                const double gBlockStart = segBaseMs - gDurMs * gCount;
+                                if (nowMs >= gBlockStart - 10.0 && nowMs <= segBaseMs + 80.0) {
+                                    for (size_t gi = 0; gi < gBefore.size(); ++gi) {
+                                        const mu::engraving::Chord* gc = gBefore[gi];
+                                        if (!gc) {
+                                            continue;
+                                        }
+                                        const double gs = gBlockStart + gDurMs * double(gi);
+                                        const double ge = gs + gDurMs;
+                                        if (nowMs >= gs && nowMs <= ge + 60.0) {
+                                            const double gDecay = std::clamp(1.0 - (nowMs - gs) / (gDurMs + 60.0), 0.0, 1.0);
+                                            for (const mu::engraving::Note* gn : gc->notes()) {
+                                                if (!gn) {
+                                                    continue;
+                                                }
+                                                drawNoteGlow(gn->ldata()->bbox().translated(gn->pagePos()),
+                                                             baseCol, gDecay, 0.95);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (segBaseMs > nowMs + 5.0) {
+                                continue;
+                            }
+
+                            for (const mu::engraving::Note* note : chord->notes()) {
+                                if (!note) {
+                                    continue;
+                                }
+                                const mu::engraving::Note* head = note;
+                                int backSafety = 0;
+                                if (note->tieBack()) {
+                                    const mu::engraving::Note* prevN = note->tieBack()->startNote();
+                                    if (prevN && prevN->chord() && prevN->chord()->tick().ticks() >= startMTick) {
+                                        continue;
+                                    }
+                                    while (head->tieBack() && head->tieBack()->startNote() && backSafety < 64) {
+                                        head = head->tieBack()->startNote();
+                                        ++backSafety;
+                                    }
+                                }
+                                if (!visitedHeads.insert(head).second || !head->chord()) {
+                                    continue;
+                                }
+
+                                std::vector<TieChainEntry> chain;
+                                const mu::engraving::Note* cur = head;
+                                int safety = 0;
+                                int headTick = head->chord()->tick().ticks();
+                                int accTicks = 0;
+                                while (cur && cur->chord() && safety < 64) {
+                                    const int durTicks = std::max(1, cur->chord()->actualTicks().ticks());
+                                    const int cUtickStart = std::max(0, headTick + utickOffset + accTicks);
+                                    const int cUtickEnd = cUtickStart + durTicks;
+                                    chain.push_back({ cur,
+                                        np->playedTickToSec(cUtickStart) * 1000.0,
+                                        np->playedTickToSec(cUtickEnd) * 1000.0 });
+                                    accTicks += durTicks;
+                                    if (cur->tieFor() && cur->tieFor()->endNote()) {
+                                        cur = cur->tieFor()->endNote();
+                                    } else {
+                                        break;
+                                    }
+                                    ++safety;
+                                }
+                                if (chain.empty()) {
+                                    continue;
+                                }
+                                const double totalStartMs = chain.front().sMs;
+                                const double totalEndMs = chain.back().eMs;
+                                if (nowMs < totalStartMs || nowMs > totalEndMs) {
+                                    continue;
+                                }
+
+                                if (chain.size() == 1) {
+                                    const RectF nb = head->ldata()->bbox().translated(head->pagePos());
+                                    const double decayT = std::clamp(1.0 - std::max(0.0, nowMs - totalStartMs) / 240.0, 0.0, 1.0);
+                                    drawNoteGlow(nb, baseCol, decayT, 1.0);
+                                    continue;
+                                }
+
+                                size_t activeIdx = 0;
+                                for (size_t i = 0; i < chain.size(); ++i) {
+                                    if (nowMs >= chain[i].sMs) {
+                                        activeIdx = i;
+                                    }
+                                }
+                                const TieChainEntry& act = chain[activeIdx];
+                                const double segDur = std::max(1.0, act.eMs - act.sMs);
+                                const double prog = std::clamp((nowMs - act.sMs) / segDur, 0.0, 1.0);
+                                const double headDecay = std::clamp(1.0 - std::max(0.0, nowMs - totalStartMs) / 240.0, 0.0, 1.0);
+                                const double segElapsed = std::max(0.0, nowMs - act.sMs);
+                                const double segDecay = (activeIdx == 0)
+                                    ? headDecay : 0.45 * std::clamp(1.0 - segElapsed / 180.0, 0.0, 1.0);
+                                const RectF bAct = act.note->ldata()->bbox().translated(act.note->pagePos());
+
+                                if (activeIdx > 0) {
+                                    const mu::engraving::Note* prevTieNote = chain[activeIdx - 1].note;
+                                    const RectF bPrev = prevTieNote->ldata()->bbox().translated(prevTieNote->pagePos());
+                                    const double fadeOut = std::clamp(1.0 - segElapsed / 260.0, 0.0, 1.0);
+                                    drawNoteGlow(bPrev, baseCol, 0.0, 0.55 * fadeOut);
+                                    if (prevTieNote->tieFor()) {
+                                        drawSlurTieCurveGlow(prevTieNote->tieFor(), 1.0, baseCol, bPrev.height(), fadeOut, false);
+                                    }
+                                }
+
+                                const bool hasNext = (activeIdx + 1 < chain.size());
+                                drawNoteGlow(bAct, baseCol, segDecay, hasNext ? (1.0 - 0.35 * prog) : 1.0);
+                                if (hasNext) {
+                                    const RectF bNext = chain[activeIdx + 1].note->ldata()->bbox().translated(
+                                        chain[activeIdx + 1].note->pagePos());
+                                    drawSlurTieCurveGlow(act.note->tieFor(), prog, baseCol, bAct.height(), 1.0);
+                                    const double timeToNext = act.eMs - nowMs;
+                                    if (timeToNext < 120.0) {
+                                        const double rampIn = std::clamp(1.0 - timeToNext / 120.0, 0.0, 1.0);
+                                        drawNoteGlow(bNext, baseCol, 0.25 * rampIn, 0.55 * rampIn);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                const auto& overlappingSpanners = score->spannerMap().findOverlapping(
+                    std::max(0, curTick - 480), curTick + 1);
+                for (const auto& interval : overlappingSpanners) {
+                    mu::engraving::Spanner* sp = interval.value;
+                    if (!sp || !sp->isSlur()) {
+                        continue;
+                    }
+                    const int sStartTick = sp->tick().ticks();
+                    const int sEndTick = sp->tick2().ticks();
+                    if (sEndTick <= sStartTick) {
+                        continue;
+                    }
+                    const double sStartMs = np->playedTickToSec(std::max(0, sStartTick + utickOffset)) * 1000.0;
+                    const double sEndMs = np->playedTickToSec(std::max(0, sEndTick + utickOffset)) * 1000.0;
+                    if (sEndMs <= sStartMs || nowMs < sStartMs || nowMs > sEndMs + 220.0) {
+                        continue;
+                    }
+                    const double slurProg = std::clamp((nowMs - sStartMs) / (sEndMs - sStartMs), 0.0, 1.0);
+                    const double fadeOut = (nowMs <= sEndMs) ? 1.0
+                        : std::clamp(1.0 - (nowMs - sEndMs) / 220.0, 0.0, 1.0);
+                    drawSlurTieCurveGlow(static_cast<const mu::engraving::SlurTie*>(sp),
+                                         slurProg, (sp->staffIdx() == 0) ? accent : leftColor, spatium, fadeOut);
+                }
+                oqp->restore();
+            });
+
+        clk->isPrinting = isPrinting;
+        clk->viewMatrix = m_matrix;
+        clk->guiScaling = guiScaling;
+        if (m_playbackCursor && m_playbackCursor->visible()) {
+            clk->cursorRectLog = m_playbackCursor->rect();
+        }
+        QColor accent(56, 132, 244);
+        bool isDark = false;
+        if (uiConfiguration()) {
+            const auto& tv = uiConfiguration()->currentTheme().values;
+            auto itAcc = tv.find(muse::ui::ACCENT_COLOR);
+            if (itAcc != tv.end()) {
+                QColor c(itAcc.value().toString());
+                if (c.isValid()) {
+                    accent = c;
+                }
+            }
+            auto itBg = tv.find(muse::ui::BACKGROUND_PRIMARY_COLOR);
+            if (itBg != tv.end()) {
+                QColor bg(itBg.value().toString());
+                if (bg.isValid()) {
+                    isDark = (0.299 * bg.red() + 0.587 * bg.green() + 0.114 * bg.blue()) < 128.0;
+                }
+            }
+        }
+        clk->accent = accent;
+        clk->leftColor = isDark ? QColor(56, 178, 149) : QColor(42, 157, 143);
+        if (clk->overlay) {
+            clk->overlay->setSize(QSizeF(width(), height()));
+            clk->overlay->setVisible(true);
+            clk->overlay->update();
+        }
+        if (!clk->timer.isActive()) {
+            clk->timer.start();
+        }
+    } else {
+        if (auto it = s_highlightClocks.find(this); it != s_highlightClocks.end() && it->second && it->second->overlay) {
+            it->second->overlay->setVisible(false);
+        }
+        if (m_playbackCursorItem) {
+            m_playbackCursorItem->setOpacity(1.0);
+        }
+    }
+
     const ui::UiContext& uiCtx = uiContextResolver()->currentUiContext();
     const bool isOnNotationPage = uiCtx == ui::UiCtxProjectOpened || uiCtx == ui::UiCtxProjectFocused;
 
@@ -718,7 +1420,24 @@ void AbstractNotationPaintView::onNotationSetup()
         onPlayingChanged();
     });
 
-    playbackController()->currentPlaybackPositionChanged().onReceive(this, [this](audio::secs_t, midi::tick_t tick) {
+    playbackController()->currentPlaybackPositionChanged().onReceive(this, [this](audio::secs_t posSec, midi::tick_t tick) {
+        if (playbackController() && playbackController()->isPlaying()
+            && PianoRollView::isScoreNoteHighlightEnabled()) {
+            HighlightClock* clk = getOrCreateHighlightClock(this, [this]() {
+                return isVisible() && playbackController() && playbackController()->isPlaying()
+                    && notationPlayback() && PianoRollView::isScoreNoteHighlightEnabled();
+            }, nullptr);
+            clk->anchorMs = std::max(0.0, double(posSec) * 1000.0);
+            clk->elapsed.restart();
+            if (!clk->hasDisplay || std::abs(clk->anchorMs - clk->displayMs) > 120.0) {
+                clk->displayMs = clk->anchorMs;
+                clk->hasDisplay = true;
+                clk->frameTimer.restart();
+            }
+            if (!clk->timer.isActive()) {
+                clk->timer.start();
+            }
+        }
         movePlaybackCursor(tick);
     });
 
@@ -1478,9 +2197,29 @@ void AbstractNotationPaintView::onPlayingChanged()
 
     if (isPlaying) {
         audio::secs_t pos = globalContext()->playbackState()->playbackPosition();
+        if (PianoRollView::isScoreNoteHighlightEnabled()) {
+            HighlightClock* clk = getOrCreateHighlightClock(this, [this]() {
+                return isVisible() && playbackController() && playbackController()->isPlaying()
+                    && notationPlayback() && PianoRollView::isScoreNoteHighlightEnabled();
+            }, nullptr);
+            clk->reset(double(pos) * 1000.0);
+            clk->timer.start();
+        }
         muse::midi::tick_t tick = notationPlayback()->secToTick(pos);
         movePlaybackCursor(tick);
+        scheduleRedraw();
     } else {
+        if (auto it = s_highlightClocks.find(this); it != s_highlightClocks.end() && it->second) {
+            it->second->timer.stop();
+            it->second->elapsed.invalidate();
+            it->second->hasDisplay = false;
+            if (it->second->overlay) {
+                it->second->overlay->setVisible(false);
+            }
+        }
+        if (m_playbackCursorItem) {
+            m_playbackCursorItem->setOpacity(1.0);
+        }
         scheduleRedraw();
     }
 }
@@ -1554,7 +2293,11 @@ void AbstractNotationPaintView::onPlaybackCursorRectChanged()
     QRectF viewRect(0.0, 0.0, width(), height());
     QRectF newRect = cursorRect.intersected(viewRect);
 
-    m_playbackCursorItem->setX(newRect.x());
+    const bool smoothCursorActive = playbackController() && playbackController()->isPlaying()
+        && PianoRollView::isScoreNoteHighlightEnabled();
+    if (!smoothCursorActive) {
+        m_playbackCursorItem->setX(newRect.x());
+    }
     m_playbackCursorItem->setY(newRect.y());
     m_playbackCursorItem->setSize(newRect.size());
 }
