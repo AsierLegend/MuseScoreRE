@@ -441,6 +441,8 @@ MenuItem* AppMenuModel::makeToolsMenu()
                      makeMenuItem("clear-chords"),
                  },
                  "menu-auto-chords"),
+        makeSeparator(),
+        makeMenuItem("export-msre-package"),
     };
 
     return makeMenu(TranslatableString("appshell/menu/tools", "&Tools"), toolsItems, "menu-tools");

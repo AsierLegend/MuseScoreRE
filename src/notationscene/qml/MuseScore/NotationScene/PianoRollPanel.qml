@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 
 import Muse.Ui
@@ -162,14 +163,13 @@ ColumnLayout {
                     onClicked: pianoRollView.highlightScoreNotes = !pianoRollView.highlightScoreNotes
                 }
 
-                StyledDropdown {
+                Item {
                     id: particleDropdown
                     height: 26
-                    width: 112
-                    textRole: "label"
-                    valueRole: "value"
-                    currentIndex: Math.max(0, Math.min(5, pianoRollView.particleEffect))
-                    model: [
+                    implicitWidth: particleBtnRow.implicitWidth + 16
+                    width: implicitWidth
+
+                    readonly property var model: [
                         { label: "Sin efectos", value: 0 },
                         { label: "Chispas", value: 1 },
                         { label: "Brillo", value: 2 },
@@ -177,8 +177,109 @@ ColumnLayout {
                         { label: "Ondas", value: 4 },
                         { label: "Brasas", value: 5 }
                     ]
-                    onActivated: function(index, value) {
-                        pianoRollView.particleEffect = value
+                    readonly property int currentIndex: Math.max(0, Math.min(model.length - 1, pianoRollView.particleEffect))
+                    readonly property bool isOpened: particlePopup.opened
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 3
+                        color: particleDropdown.isOpened || particleMouse.containsMouse ? ui.theme.buttonColor : "transparent"
+                        opacity: particleDropdown.isOpened ? ui.theme.buttonOpacityHit : (particleMouse.containsMouse ? ui.theme.buttonOpacityHover : 1.0)
+                        border.width: ui.theme.borderWidth
+                        border.color: particleDropdown.isOpened || particleMouse.containsMouse ? ui.theme.strokeColor : "transparent"
+                    }
+
+                    Row {
+                        id: particleBtnRow
+                        anchors.centerIn: parent
+                        spacing: 5
+
+                        StyledTextLabel {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: particleDropdown.model[particleDropdown.currentIndex].label
+                            font: ui.theme.bodyFont
+                        }
+
+                        StyledIconLabel {
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconCode: IconCode.SMALL_ARROW_DOWN
+                        }
+                    }
+
+                    MouseArea {
+                        id: particleMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            if (particlePopup.opened) {
+                                particlePopup.close()
+                            } else {
+                                particlePopup.open()
+                            }
+                        }
+                    }
+
+                    Popup {
+                        id: particlePopup
+                        x: 0
+                        y: particleDropdown.height + 2
+                        padding: 0
+                        width: 136
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+                        background: Rectangle {
+                            color: ui.theme.popupBackgroundColor
+                            border.width: 1
+                            border.color: ui.theme.strokeColor
+                            radius: 4
+                        }
+
+                        contentItem: Column {
+                            width: particlePopup.width
+                            spacing: 0
+
+                            Repeater {
+                                model: particleDropdown.model
+                                delegate: Item {
+                                    id: pItem
+                                    required property var modelData
+                                    required property int index
+                                    width: particlePopup.width
+                                    height: 28
+
+                                    readonly property bool isCurrent: pItem.index === particleDropdown.currentIndex
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        anchors.margins: 1
+                                        radius: 2
+                                        color: pItemMouse.containsMouse || pItem.isCurrent ? ui.theme.accentColor : "transparent"
+                                        opacity: pItemMouse.containsMouse ? ui.theme.accentOpacityHit : (pItem.isCurrent ? ui.theme.accentOpacityNormal : 1.0)
+                                    }
+
+                                    StyledTextLabel {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        horizontalAlignment: Text.AlignLeft
+                                        font: ui.theme.bodyFont
+                                        text: pItem.modelData.label
+                                    }
+
+                                    MouseArea {
+                                        id: pItemMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        onClicked: {
+                                            pianoRollView.particleEffect = pItem.modelData.value
+                                            particlePopup.close()
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

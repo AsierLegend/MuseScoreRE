@@ -168,13 +168,29 @@ PianoRollView::PianoRollView(QQuickItem* parent)
     m_repaintTimer.setInterval(refreshIntervalMsForView(this));
     m_repaintTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_repaintTimer, &QTimer::timeout, this, [this]() {
-        if (isViewWindowFocused(this)) {
-            const int targetMs = refreshIntervalMsForView(this);
-            if (m_repaintTimer.interval() != targetMs) {
-                m_repaintTimer.setInterval(targetMs);
-            }
-            update();
+        if (!isViewWindowFocused(this)) {
+            m_particleClock.invalidate();
+            return;
         }
+        const int targetMs = refreshIntervalMsForView(this);
+        if (m_repaintTimer.interval() != targetMs) {
+            m_repaintTimer.setInterval(targetMs);
+        }
+        if (!m_isPlaying) {
+            bool anyAlive = false;
+            for (const Particle& p : m_particles) {
+                if (p.alive) {
+                    anyAlive = true;
+                    break;
+                }
+            }
+            if (!anyAlive) {
+                m_repaintTimer.stop();
+                m_particleClock.invalidate();
+                return;
+            }
+        }
+        update();
     });
 }
 
@@ -495,7 +511,18 @@ void PianoRollView::onPlaybackStateChanged()
 
     if (!playing) {
         m_anchorMs = currentDisplayMs();
-        m_repaintTimer.stop();
+        // Let any in-flight particles finish fading out gracefully before stopping the timer
+        bool anyAlive = false;
+        for (const Particle& p : m_particles) {
+            if (p.alive) {
+                anyAlive = true;
+                break;
+            }
+        }
+        if (!anyAlive) {
+            m_repaintTimer.stop();
+            m_particleClock.invalidate();
+        }
     } else {
         m_repaintTimer.setInterval(refreshIntervalMsForView(this));
         m_frameClock.restart();
@@ -1654,15 +1681,12 @@ void PianoRollView::mousePressEvent(QMouseEvent* event)
             m_draggingScroll = true;
             m_dragStartX = event->position().x();
             m_dragStartScrollX = m_scrollX;
-            event->accept();
-            return;
         }
-        m_draggingSeek = true;
-        seekAtPosition(event->position());
+        // Do NOT seek in the score or propagate clicks from the Piano Roll
         event->accept();
         return;
     }
-    QuickPaintedView::mousePressEvent(event);
+    event->accept();
 }
 
 void PianoRollView::mouseMoveEvent(QMouseEvent* event)
@@ -1680,27 +1704,16 @@ void PianoRollView::mouseMoveEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    if (m_draggingSeek) {
-        seekAtPosition(event->position());
-        event->accept();
-        return;
-    }
-    QuickPaintedView::mouseMoveEvent(event);
+    event->accept();
 }
 
 void PianoRollView::mouseReleaseEvent(QMouseEvent* event)
 {
     if (m_draggingScroll) {
         m_draggingScroll = false;
-        event->accept();
-        return;
     }
-    if (m_draggingSeek) {
-        m_draggingSeek = false;
-        event->accept();
-        return;
-    }
-    QuickPaintedView::mouseReleaseEvent(event);
+    m_draggingSeek = false;
+    event->accept();
 }
 
 void PianoRollView::wheelEvent(QWheelEvent* event)
@@ -1731,7 +1744,7 @@ void PianoRollView::wheelEvent(QWheelEvent* event)
     // Ctrl + wheel or plain vertical wheel -> horizontal zoom anchored at cursor X
     const qreal deltaY = event->angleDelta().y();
     if (qFuzzyIsNull(deltaY)) {
-        event->ignore();
+        event->accept();
         return;
     }
 

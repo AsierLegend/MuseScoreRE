@@ -29,6 +29,7 @@
 #include "engraving/dom/text.h"
 #include "engraving/dom/sig.h"
 #include "engraving/editing/chordpredictor.h"
+#include "msreexporter.h"
 #include "engraving/editing/editstaff.h"
 #include "notation/notationtypes.h"
 
@@ -406,6 +407,7 @@ void NotationActionController::init()
     registerAction("predict-functions-only", &Controller::predictFunctionsOnly);
     registerAction("toggle-chord-inversions", &Controller::toggleChordInversions);
     registerAction("clear-chords", &Controller::clearChords);
+    registerAction("export-msre-package", &Controller::exportMsrePackage);
 
     registerAction("copy-lyrics-to-clipboard", &Interaction::copyLyrics);
     registerAction("acciaccatura", &Interaction::addGraceNotesToSelectedNotes, GraceNoteType::ACCIACCATURA);
@@ -1870,6 +1872,12 @@ void NotationActionController::clearChords()
     undoStack->prepareChanges(TranslatableString("undoableAction", "Borrar acordes y funciones"));
     mu::engraving::ChordPredictor::clearChords(score, startTick, endTick);
     undoStack->commitChanges();
+}
+
+void NotationActionController::exportMsrePackage()
+{
+    TRACEFUNC;
+    MsreExporter::exportInteractive(currentNotation(), writers().get());
 }
 
 void NotationActionController::addStretch(qreal value)

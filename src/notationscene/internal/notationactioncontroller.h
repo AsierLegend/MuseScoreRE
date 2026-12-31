@@ -38,6 +38,7 @@
 #include "notation/inotationconfiguration.h"
 
 #include "notation/inotation.h"
+#include "project/inotationwritersregister.h"
 
 namespace mu::notation {
 class NotationActionController : public muse::actions::Actionable, public muse::async::Asyncable, public muse::Contextable
@@ -51,6 +52,7 @@ class NotationActionController : public muse::actions::Actionable, public muse::
     muse::ContextInject<context::IUiContextResolver> uiContextResolver = { this };
     muse::ContextInject<muse::IInteractive> interactive = { this };
     muse::ContextInject<playback::IPlaybackController> playbackController = { this };
+    muse::ContextInject<project::INotationWritersRegister> writers = { this };
 
 public:
 
@@ -157,6 +159,7 @@ private:
     void toggleChordInversions();
     void clearChords();
     void runPredictChords(int mode, const muse::TranslatableString& undoName);
+    void exportMsrePackage();
 
     void resetState();
     void resetStretch();

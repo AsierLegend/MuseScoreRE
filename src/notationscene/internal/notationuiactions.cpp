@@ -573,6 +573,12 @@ const UiActionList NotationUiActions::s_actions = {
              TranslatableString("action", "Borrar acordes y funciones"),
              TranslatableString("action", "Eliminar los símbolos de acorde y funciones tonales del pentagrama superior")
              ),
+    UiAction("export-msre-package",
+             mu::context::UiCtxProjectOpened,
+             mu::context::CTX_NOTATION_OPENED,
+             TranslatableString("action", "Exportar paquete móvil (.msre)..."),
+             TranslatableString("action", "Exportar la partitura como paquete móvil .msre para MuseScoreRE Player")
+             ),
     UiAction("parts",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_OPENED,

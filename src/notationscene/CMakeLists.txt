@@ -37,12 +37,16 @@ target_sources(notationscene PRIVATE
     internal/notationuiactions.h
     internal/notationactionsshortcutsmigrator.cpp
     internal/notationactionsshortcutsmigrator.h
+    internal/msreexporter.cpp
+    internal/msreexporter.h
 
     utilities/engravingitempreviewpainter.cpp
     utilities/engravingitempreviewpainter.h
     utilities/percussionutilities.cpp
     utilities/percussionutilities.h
 )
+
+set_source_files_properties(internal/msreexporter.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
 add_subdirectory(widgets)
 

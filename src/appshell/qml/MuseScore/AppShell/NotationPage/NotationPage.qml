@@ -23,6 +23,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
 
 import Muse.Ui
 import Muse.UiComponents
@@ -264,36 +265,132 @@ DockPage {
             }
 
             rightContentComponent: Component {
-                StyledDropdown {
+                Item {
                     id: layoutPresetDropdown
 
-                    width: 156
                     height: 28
+                    implicitWidth: layoutBtnRow.implicitWidth + 16
+                    width: implicitWidth
 
-                    model: [
+                    readonly property var model: [
                         { "text": qsTrc("appshell", "Edición clásica"), "value": "classic" },
                         { "text": qsTrc("appshell", "Estudio / Lectura"), "value": "study" },
                         { "text": qsTrc("appshell", "Práctica / Cascada"), "value": "practice" },
                         { "text": qsTrc("appshell", "Mezcla y sonido"), "value": "mixing" },
                         { "text": qsTrc("appshell", "Pantalla limpia"), "value": "clean" }
                     ]
+                    readonly property int currentIndex: {
+                        for (let i = 0; i < model.length; ++i) {
+                            if (model[i].value === root.pageModel.currentLayoutPreset) {
+                                return i
+                            }
+                        }
+                        return 0
+                    }
+                    readonly property bool isOpened: layoutPopup.opened
 
-                    textRole: "text"
-                    valueRole: "value"
-                    currentIndex: Math.max(0, indexOfValue(root.pageModel.currentLayoutPreset))
-
-                    navigation.panel: NavigationPanel {
-                        name: "LayoutPresetBar"
-                        enabled: layoutPresetDropdown.enabled && layoutPresetDropdown.visible
-                        section: noteInputBar.navigationSection
-                        order: 2
-                        accessible.name: qsTrc("appshell", "Disposición de pantalla")
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 3
+                        color: layoutPresetDropdown.isOpened || lpMouse.containsMouse ? ui.theme.buttonColor : "transparent"
+                        opacity: layoutPresetDropdown.isOpened ? ui.theme.buttonOpacityHit : (lpMouse.containsMouse ? ui.theme.buttonOpacityHover : 1.0)
+                        border.width: ui.theme.borderWidth
+                        border.color: layoutPresetDropdown.isOpened || lpMouse.containsMouse ? ui.theme.strokeColor : "transparent"
                     }
 
-                    onActivated: function(index, value) {
-                        root.pageModel.applyLayoutPreset(value)
-                        root.pendingLayoutPreset = value
-                        layoutPresetResizeTimer.restart()
+                    Row {
+                        id: layoutBtnRow
+                        anchors.centerIn: parent
+                        spacing: 5
+
+                        StyledTextLabel {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: layoutPresetDropdown.model[layoutPresetDropdown.currentIndex].text
+                            font: ui.theme.bodyFont
+                        }
+
+                        StyledIconLabel {
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconCode: IconCode.SMALL_ARROW_DOWN
+                        }
+                    }
+
+                    MouseArea {
+                        id: lpMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            if (layoutPopup.opened) {
+                                layoutPopup.close()
+                            } else {
+                                layoutPopup.open()
+                            }
+                        }
+                    }
+
+                    Popup {
+                        id: layoutPopup
+                        x: layoutPresetDropdown.width - width
+                        y: layoutPresetDropdown.height + 2
+                        padding: 0
+                        width: 172
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+                        background: Rectangle {
+                            color: ui.theme.popupBackgroundColor
+                            border.width: 1
+                            border.color: ui.theme.strokeColor
+                            radius: 4
+                        }
+
+                        contentItem: Column {
+                            width: layoutPopup.width
+                            spacing: 0
+
+                            Repeater {
+                                model: layoutPresetDropdown.model
+                                delegate: Item {
+                                    id: lpItem
+                                    required property var modelData
+                                    required property int index
+                                    width: layoutPopup.width
+                                    height: 28
+
+                                    readonly property bool isCurrent: lpItem.index === layoutPresetDropdown.currentIndex
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        anchors.margins: 1
+                                        radius: 2
+                                        color: lpItemMouse.containsMouse || lpItem.isCurrent ? ui.theme.accentColor : "transparent"
+                                        opacity: lpItemMouse.containsMouse ? ui.theme.accentOpacityHit : (lpItem.isCurrent ? ui.theme.accentOpacityNormal : 1.0)
+                                    }
+
+                                    StyledTextLabel {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        horizontalAlignment: Text.AlignLeft
+                                        font: ui.theme.bodyFont
+                                        text: lpItem.modelData.text
+                                    }
+
+                                    MouseArea {
+                                        id: lpItemMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        onClicked: {
+                                            layoutPopup.close()
+                                            root.pageModel.applyLayoutPreset(lpItem.modelData.value)
+                                            root.pendingLayoutPreset = lpItem.modelData.value
+                                            layoutPresetResizeTimer.restart()
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
