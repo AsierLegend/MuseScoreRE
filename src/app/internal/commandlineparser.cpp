@@ -366,6 +366,10 @@ void CommandLineParser::parse(int argc, char** argv)
     }
 
     if (m_parser.isSet("dump-chords")) {
+        if (scorefiles.size() < 1) {
+            LOGE() << "Option: --dump-chords requires an input score file";
+            return;
+        }
         m_options.runMode = IApplication::RunMode::ConsoleApp;
         m_options.converterTask.type = ConvertType::DumpChords;
         m_options.converterTask.inputFile = scorefiles[0];

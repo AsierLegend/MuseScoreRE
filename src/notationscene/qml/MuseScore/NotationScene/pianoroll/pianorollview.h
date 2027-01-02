@@ -46,10 +46,15 @@ class PianoRollView : public muse::uicomponents::QuickPaintedView, public muse::
     Q_PROPERTY(int labelMode READ labelMode WRITE setLabelMode NOTIFY settingsChanged)
     Q_PROPERTY(bool showRightHand READ showRightHand WRITE setShowRightHand NOTIFY settingsChanged)
     Q_PROPERTY(bool showLeftHand READ showLeftHand WRITE setShowLeftHand NOTIFY settingsChanged)
+    Q_PROPERTY(QColor leftHandColor READ leftHandColor WRITE setLeftHandColor NOTIFY handColorsChanged)
+    Q_PROPERTY(QColor rightHandColor READ rightHandColor WRITE setRightHandColor NOTIFY handColorsChanged)
     Q_PROPERTY(bool full88Keys READ full88Keys WRITE setFull88Keys NOTIFY settingsChanged)
     Q_PROPERTY(bool showKeyLabels READ showKeyLabels WRITE setShowKeyLabels NOTIFY settingsChanged)
     Q_PROPERTY(bool highlightScoreNotes READ highlightScoreNotes WRITE setHighlightScoreNotes NOTIFY settingsChanged)
     Q_PROPERTY(int particleEffect READ particleEffect WRITE setParticleEffect NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList availableParts READ availableParts NOTIFY availablePartsChanged)
+    Q_PROPERTY(bool hasMultipleParts READ hasMultipleParts NOTIFY availablePartsChanged)
+    Q_PROPERTY(int selectedPartIndex READ selectedPartIndex WRITE setSelectedPartIndex NOTIFY selectedPartIndexChanged)
     Q_PROPERTY(qreal lookaheadSeconds READ lookaheadSeconds WRITE setLookaheadSeconds NOTIFY settingsChanged)
     Q_PROPERTY(qreal horizontalZoom READ horizontalZoom WRITE setHorizontalZoom NOTIFY settingsChanged)
     Q_PROPERTY(qreal scrollX READ scrollX WRITE setScrollX NOTIFY settingsChanged)
@@ -75,6 +80,14 @@ public:
     bool showLeftHand() const { return m_showLeftHand; }
     void setShowLeftHand(bool show);
 
+    QColor leftHandColor() const { return m_leftHandColor; }
+    void setLeftHandColor(const QColor& color);
+
+    QColor rightHandColor() const { return m_accentColor; }
+    void setRightHandColor(const QColor& color);
+
+    Q_INVOKABLE void resetHandColors();
+
     bool full88Keys() const { return m_full88Keys; }
     void setFull88Keys(bool full);
 
@@ -87,7 +100,14 @@ public:
     int particleEffect() const { return m_particleEffect; }
     void setParticleEffect(int effect);
 
+    QVariantList availableParts() const { return m_availableParts; }
+    bool hasMultipleParts() const { return m_availableParts.size() > 1; }
+    int selectedPartIndex() const { return m_selectedPartIndex; }
+    void setSelectedPartIndex(int index);
+
     static bool isScoreNoteHighlightEnabled();
+    static bool isVideoExportActive();
+    static void setVideoExportActive(bool active);
 
     qreal lookaheadSeconds() const { return m_lookaheadSeconds; }
     void setLookaheadSeconds(qreal secs);
@@ -102,8 +122,12 @@ public:
 
 signals:
     void settingsChanged();
+    void handColorsChanged();
+    void availablePartsChanged();
+    void selectedPartIndexChanged();
 
 protected:
+    void itemChange(ItemChange change, const ItemChangeData& value) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
@@ -140,10 +164,17 @@ private:
                                  const std::unordered_map<int, int>& activeKeys);
     void paintKeyboard(QPainter* painter, const QRectF& keyboardRect, const std::unordered_map<int, int>& activeKeys);
 
+    struct CachedLabel {
+        QString base;
+        QString acc;
+    };
+
+    mutable std::unordered_map<int, CachedLabel> m_labelCache;
     std::vector<PianoRollNote> m_notes;
     std::vector<PianoRollMeasureLine> m_measureLines;
     std::vector<PianoRollKeyChange> m_keyChanges;
     double m_maxNoteEndMs = 0.0;
+    double m_maxNoteDurationMs = 12000.0;
     double m_totalDurationMs = 0.0;
 
     int m_autoMinMidi = 36;
@@ -195,6 +226,8 @@ private:
     bool m_showKeyLabels = false;
     bool m_highlightScoreNotes = false;
     int m_particleEffect = 0; // 0=Off, 1=Chispas, 2=Brillo, 3=Humo, 4=Ondas, 5=Brasas
+    QVariantList m_availableParts;
+    int m_selectedPartIndex = 0; // Default to first instrument (avoids overlapping staves)
     qreal m_lookaheadSeconds = 2.8;
     qreal m_horizontalZoom = 1.0;
     qreal m_scrollX = 0.0;
@@ -207,6 +240,8 @@ private:
     QColor m_fontPrimary { 36, 38, 42 };
     QColor m_accentColor { 56, 132, 244 };
     QColor m_leftHandColor { 42, 157, 143 };
+    QColor m_customLeftHandColor;
+    QColor m_customRightHandColor;
     bool m_isDarkTheme = false;
 };
 }

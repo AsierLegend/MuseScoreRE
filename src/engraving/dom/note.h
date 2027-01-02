@@ -389,6 +389,7 @@ public:
         double cornerRadius = 0.0;
         double outlineWidth = 0.0;
         double fontPointSize = 0.0;
+        double textCenterOffsetX = 0.0;
         double baselineOffsetY = 0.0;
         String fontFamily;
     };

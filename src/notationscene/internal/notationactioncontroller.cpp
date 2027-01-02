@@ -38,7 +38,9 @@
 #include "translation.h"
 #include "log.h"
 
+#include <atomic>
 #include <QGuiApplication>
+#include <QSettings>
 
 using namespace mu;
 using namespace muse;
@@ -406,8 +408,10 @@ void NotationActionController::init()
     registerAction("predict-chords-only", &Controller::predictChordsOnly);
     registerAction("predict-functions-only", &Controller::predictFunctionsOnly);
     registerAction("toggle-chord-inversions", &Controller::toggleChordInversions);
+    registerAction("toggle-score-note-highlight", &Controller::toggleScoreNoteHighlight);
     registerAction("clear-chords", &Controller::clearChords);
     registerAction("export-msre-package", &Controller::exportMsrePackage);
+    registerAction("export-video-pianoroll", &Controller::openVideoExportDialog);
 
     registerAction("copy-lyrics-to-clipboard", &Interaction::copyLyrics);
     registerAction("acciaccatura", &Interaction::addGraceNotesToSelectedNotes, GraceNoteType::ACCIACCATURA);
@@ -1847,10 +1851,115 @@ void NotationActionController::predictFunctionsOnly()
                      TranslatableString("undoableAction", "Predecir solo funciones tonales"));
 }
 
+static std::atomic_bool s_scoreNoteHighlightEnabled { false };
+static bool s_scoreNoteHighlightLoaded = false;
+static bool s_handColorsLoaded = false;
+static QColor s_customLeftHandColor;
+static QColor s_customRightHandColor;
+
+static void ensureHandColorsLoaded()
+{
+    if (s_handColorsLoaded) {
+        return;
+    }
+    s_handColorsLoaded = true;
+    QSettings s(QStringLiteral("MuseScoreRE"), QStringLiteral("PianoRoll"));
+    const QString lc = s.value(QStringLiteral("leftHandColor")).toString();
+    const QString rc = s.value(QStringLiteral("rightHandColor")).toString();
+    if (!lc.isEmpty() && QColor(lc).isValid()) {
+        s_customLeftHandColor = QColor(lc);
+    }
+    if (!rc.isEmpty() && QColor(rc).isValid()) {
+        s_customRightHandColor = QColor(rc);
+    }
+}
+
+QColor NotationActionController::leftHandColor(bool isDarkTheme)
+{
+    ensureHandColorsLoaded();
+    if (s_customLeftHandColor.isValid()) {
+        return s_customLeftHandColor;
+    }
+    return isDarkTheme ? QColor(56, 178, 149) : QColor(42, 157, 143);
+}
+
+QColor NotationActionController::rightHandColor(const QColor& fallbackAccent)
+{
+    ensureHandColorsLoaded();
+    if (s_customRightHandColor.isValid()) {
+        return s_customRightHandColor;
+    }
+    return fallbackAccent.isValid() ? fallbackAccent : QColor(56, 132, 244);
+}
+
+void NotationActionController::setCustomLeftHandColor(const QColor& color)
+{
+    s_handColorsLoaded = true;
+    s_customLeftHandColor = color.isValid() ? color : QColor();
+    QSettings s(QStringLiteral("MuseScoreRE"), QStringLiteral("PianoRoll"));
+    if (color.isValid()) {
+        s.setValue(QStringLiteral("leftHandColor"), color.name(QColor::HexRgb));
+    } else {
+        s.remove(QStringLiteral("leftHandColor"));
+    }
+}
+
+void NotationActionController::setCustomRightHandColor(const QColor& color)
+{
+    s_handColorsLoaded = true;
+    s_customRightHandColor = color.isValid() ? color : QColor();
+    QSettings s(QStringLiteral("MuseScoreRE"), QStringLiteral("PianoRoll"));
+    if (color.isValid()) {
+        s.setValue(QStringLiteral("rightHandColor"), color.name(QColor::HexRgb));
+    } else {
+        s.remove(QStringLiteral("rightHandColor"));
+    }
+}
+
+void NotationActionController::resetCustomHandColors()
+{
+    s_handColorsLoaded = true;
+    s_customLeftHandColor = QColor();
+    s_customRightHandColor = QColor();
+    QSettings s(QStringLiteral("MuseScoreRE"), QStringLiteral("PianoRoll"));
+    s.remove(QStringLiteral("leftHandColor"));
+    s.remove(QStringLiteral("rightHandColor"));
+}
+
+bool NotationActionController::isScoreNoteHighlightEnabled()
+{
+    if (!s_scoreNoteHighlightLoaded) {
+        s_scoreNoteHighlightLoaded = true;
+        QSettings s(QStringLiteral("MuseScoreRE"), QStringLiteral("Score"));
+        s_scoreNoteHighlightEnabled.store(s.value(QStringLiteral("highlightActiveNotes"), false).toBool());
+    }
+    return s_scoreNoteHighlightEnabled.load();
+}
+
+void NotationActionController::setScoreNoteHighlightEnabled(bool enable)
+{
+    s_scoreNoteHighlightLoaded = true;
+    s_scoreNoteHighlightEnabled.store(enable);
+    QSettings s(QStringLiteral("MuseScoreRE"), QStringLiteral("Score"));
+    s.setValue(QStringLiteral("highlightActiveNotes"), enable);
+}
+
 void NotationActionController::toggleChordInversions()
 {
     m_includeChordInversions = !m_includeChordInversions;
     m_includeChordInversionsChanged.notify();
+}
+
+void NotationActionController::toggleScoreNoteHighlight()
+{
+    const bool next = !isScoreNoteHighlightEnabled();
+    setScoreNoteHighlightEnabled(next);
+    if (mu::engraving::Score* score = currentNotationElements() ? currentNotationElements()->msScore() : nullptr) {
+        if (mu::engraving::Score* master = score->masterScore() ? score->masterScore() : score) {
+            master->setMetaTag(u"pianoRollHighlightScoreNotes", next ? u"1" : u"0");
+        }
+    }
+    m_scoreNoteHighlightChanged.notify();
 }
 
 void NotationActionController::clearChords()
@@ -2283,6 +2392,11 @@ void NotationActionController::openEditGridSizeDialog()
 void NotationActionController::openRealizeChordSymbolsDialog()
 {
     interactive()->open("musescore://notation/realizechordsymbols");
+}
+
+void NotationActionController::openVideoExportDialog()
+{
+    interactive()->open("musescore://notation/videoexport");
 }
 
 void NotationActionController::toggleScoreConfig(ScoreConfigType configType)

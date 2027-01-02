@@ -112,6 +112,22 @@ DockPage {
     property var notationView: null
     property string pendingLayoutPreset: ""
 
+    Component.onDestruction: {
+        layoutPresetResizeTimer.stop()
+        studyFitTimer.stop()
+        root.pendingLayoutPreset = ""
+        root.notationView = null
+    }
+
+    Connections {
+        target: root.pageModel
+        function onCurrentLayoutPresetChanged() {
+            if (root.pageModel.currentLayoutPreset !== "study") {
+                studyFitTimer.stop()
+            }
+        }
+    }
+
     Timer {
         id: layoutPresetResizeTimer
         interval: 90
@@ -123,12 +139,27 @@ DockPage {
             if (preset === "study" && pianoRollPanel.isOpen()) {
                 var studyH = Math.max(200, Math.min(320, Math.round(winH * 0.28)))
                 pianoRollPanel.resize(pianoRollPanel.width, studyH)
-            } else if (preset === "practice" && pianoRollPanel.isOpen()) {
-                var practiceH = Math.max(380, Math.min(2160, Math.round(winH * 0.56)))
-                pianoRollPanel.resize(pianoRollPanel.width, practiceH)
-            } else if (preset === "mixing" && mixerPanel.isOpen()) {
-                var mixingH = Math.max(240, Math.min(420, Math.round(winH * 0.34)))
-                mixerPanel.resize(mixerPanel.width, mixingH)
+                studyFitTimer.restart()
+            } else {
+                studyFitTimer.stop()
+                if (preset === "practice" && pianoRollPanel.isOpen()) {
+                    var practiceH = Math.max(380, Math.min(2160, Math.round(winH * 0.56)))
+                    pianoRollPanel.resize(pianoRollPanel.width, practiceH)
+                } else if (preset === "mixing" && mixerPanel.isOpen()) {
+                    var mixingH = Math.max(240, Math.min(420, Math.round(winH * 0.34)))
+                    mixerPanel.resize(mixerPanel.width, mixingH)
+                }
+            }
+        }
+    }
+
+    Timer {
+        id: studyFitTimer
+        interval: 140
+        repeat: false
+        onTriggered: {
+            if (root.pendingLayoutPreset === "study" && root.notationView && pianoRollPanel.isOpen()) {
+                root.pageModel.fitContinuousViewToHeight(root.notationView.height)
             }
         }
     }
@@ -383,6 +414,8 @@ DockPage {
                                         hoverEnabled: true
                                         onClicked: {
                                             layoutPopup.close()
+                                            studyFitTimer.stop()
+                                            layoutPresetResizeTimer.stop()
                                             root.pageModel.applyLayoutPreset(lpItem.modelData.value)
                                             root.pendingLayoutPreset = lpItem.modelData.value
                                             layoutPresetResizeTimer.restart()
@@ -766,6 +799,9 @@ DockPage {
         }
 
         Component.onDestruction: {
+            layoutPresetResizeTimer.stop()
+            studyFitTimer.stop()
+            root.notationView = null
             root.setDefaultNavigationControl(null)
         }
     }

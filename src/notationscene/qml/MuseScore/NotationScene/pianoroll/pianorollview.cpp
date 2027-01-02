@@ -33,6 +33,7 @@
 #include <QPainterPath>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QSettings>
 #include <QWheelEvent>
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -41,6 +42,7 @@
 #include "engraving/dom/chord.h"
 #include "engraving/dom/measure.h"
 #include "engraving/dom/note.h"
+#include "engraving/dom/part.h"
 #include "engraving/dom/pitchspelling.h"
 #include "engraving/dom/masterscore.h"
 #include "engraving/dom/repeatlist.h"
@@ -50,6 +52,7 @@
 #include "engraving/dom/stafftype.h"
 #include "engraving/dom/tie.h"
 #include "engraving/dom/utils.h"
+#include "notationscene/internal/notationactioncontroller.h"
 #include "engraving/types/types.h"
 
 using namespace mu::notation;
@@ -168,6 +171,11 @@ PianoRollView::PianoRollView(QQuickItem* parent)
     m_repaintTimer.setInterval(refreshIntervalMsForView(this));
     m_repaintTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_repaintTimer, &QTimer::timeout, this, [this]() {
+        if (!isVisible()) {
+            m_repaintTimer.stop();
+            m_particleClock.invalidate();
+            return;
+        }
         if (!isViewWindowFocused(this)) {
             m_particleClock.invalidate();
             return;
@@ -175,6 +183,13 @@ PianoRollView::PianoRollView(QQuickItem* parent)
         const int targetMs = refreshIntervalMsForView(this);
         if (m_repaintTimer.interval() != targetMs) {
             m_repaintTimer.setInterval(targetMs);
+        }
+        if (isVideoExportActive()) {
+            m_isPlaying = false;
+            m_repaintTimer.stop();
+            m_frameClock.invalidate();
+            m_particleClock.invalidate();
+            return;
         }
         if (!m_isPlaying) {
             bool anyAlive = false;
@@ -220,6 +235,9 @@ void PianoRollView::init()
         });
 
         playbackController()->currentPlaybackPositionChanged().onReceive(this, [this](muse::audio::secs_t posSec, muse::midi::tick_t) {
+            if (isVideoExportActive()) {
+                return;
+            }
             m_anchorMs = std::max(0.0, double(posSec) * 1000.0);
             m_frameClock.restart();
             if (isVisible()) {
@@ -265,10 +283,21 @@ static constexpr const char16_t* TAG_PR_PARTICLE_EFFECT = u"pianoRollParticleEff
 static constexpr const char16_t* TAG_PR_LOOKAHEAD = u"pianoRollLookahead";
 
 static bool s_scoreNoteHighlightEnabled = false;
+static bool s_videoExportActive = false;
 
 bool PianoRollView::isScoreNoteHighlightEnabled()
 {
-    return s_scoreNoteHighlightEnabled;
+    return NotationActionController::isScoreNoteHighlightEnabled();
+}
+
+bool PianoRollView::isVideoExportActive()
+{
+    return s_videoExportActive;
+}
+
+void PianoRollView::setVideoExportActive(bool active)
+{
+    s_videoExportActive = active;
 }
 
 void PianoRollView::setLabelMode(int mode)
@@ -338,6 +367,7 @@ void PianoRollView::setShowKeyLabels(bool show)
 void PianoRollView::setHighlightScoreNotes(bool enable)
 {
     s_scoreNoteHighlightEnabled = enable;
+    NotationActionController::setScoreNoteHighlightEnabled(enable);
     if (m_highlightScoreNotes == enable) {
         return;
     }
@@ -347,9 +377,43 @@ void PianoRollView::setHighlightScoreNotes(bool enable)
     update();
 }
 
+void PianoRollView::setLeftHandColor(const QColor& color)
+{
+    if (!color.isValid()) {
+        return;
+    }
+    m_customLeftHandColor = color;
+    m_leftHandColor = color;
+    NotationActionController::setCustomLeftHandColor(color);
+    emit handColorsChanged();
+    update();
+}
+
+void PianoRollView::setRightHandColor(const QColor& color)
+{
+    if (!color.isValid()) {
+        return;
+    }
+    m_customRightHandColor = color;
+    m_accentColor = color;
+    NotationActionController::setCustomRightHandColor(color);
+    emit handColorsChanged();
+    update();
+}
+
+void PianoRollView::resetHandColors()
+{
+    m_customLeftHandColor = QColor();
+    m_customRightHandColor = QColor();
+    NotationActionController::resetCustomHandColors();
+    updateThemeColors();
+    emit handColorsChanged();
+    update();
+}
+
 void PianoRollView::setParticleEffect(int effect)
 {
-    const int clamped = std::clamp(effect, 0, 5);
+    const int clamped = std::clamp(effect, 0, 6);
     if (m_particleEffect == clamped) {
         return;
     }
@@ -360,6 +424,19 @@ void PianoRollView::setParticleEffect(int effect)
     m_particleClock.invalidate();
     savePianoRollMetaTag(currentNotation(), TAG_PR_PARTICLE_EFFECT, muse::String::number(clamped));
     emit settingsChanged();
+    update();
+}
+
+void PianoRollView::setSelectedPartIndex(int index)
+{
+    const int maxIdx = std::max(0, int(m_availableParts.size()) - 1);
+    const int clamped = std::clamp(index, 0, maxIdx);
+    if (m_selectedPartIndex == clamped) {
+        return;
+    }
+    m_selectedPartIndex = clamped;
+    emit selectedPartIndexChanged();
+    rebuildScoreCache();
     update();
 }
 
@@ -437,6 +514,25 @@ void PianoRollView::updateThemeColors()
     m_isDarkTheme = (bgLum < 128.0);
     // Sober complementary teal/muted emerald tuned for both light and dark themes
     m_leftHandColor = m_isDarkTheme ? QColor(56, 178, 149) : QColor(34, 139, 126);
+
+    // Load and apply user-picked custom hand colors if set
+    if (!m_customLeftHandColor.isValid() || !m_customRightHandColor.isValid()) {
+        QSettings s(QStringLiteral("MuseScoreRE"), QStringLiteral("PianoRoll"));
+        const QString lc = s.value(QStringLiteral("leftHandColor")).toString();
+        const QString rc = s.value(QStringLiteral("rightHandColor")).toString();
+        if (!lc.isEmpty() && QColor(lc).isValid()) {
+            m_customLeftHandColor = QColor(lc);
+        }
+        if (!rc.isEmpty() && QColor(rc).isValid()) {
+            m_customRightHandColor = QColor(rc);
+        }
+    }
+    if (m_customLeftHandColor.isValid()) {
+        m_leftHandColor = m_customLeftHandColor;
+    }
+    if (m_customRightHandColor.isValid()) {
+        m_accentColor = m_customRightHandColor;
+    }
 }
 
 void PianoRollView::onNotationChanged()
@@ -445,8 +541,17 @@ void PianoRollView::onNotationChanged()
     if (!notation) {
         m_notes.clear();
         m_measureLines.clear();
+        m_keyChanges.clear();
         m_selectedPitches.clear();
+        m_prevActiveKeys.clear();
+        m_particles.clear();
+        m_labelCache.clear();
+        m_maxNoteEndMs = 0.0;
+        m_maxNoteDurationMs = 12000.0;
+        m_totalDurationMs = 0.0;
         m_anchorMs = 0.0;
+        m_repaintTimer.stop();
+        m_particleClock.invalidate();
         update();
         return;
     }
@@ -479,11 +584,17 @@ void PianoRollView::onNotationChanged()
         m_showKeyLabels = (keyLblStr == u"1");
 
         const muse::String hlStr = score->metaTag(TAG_PR_HIGHLIGHT_SCORE);
-        m_highlightScoreNotes = (hlStr == u"1");
-        s_scoreNoteHighlightEnabled = m_highlightScoreNotes;
+        if (!hlStr.isEmpty()) {
+            m_highlightScoreNotes = (hlStr == u"1");
+            s_scoreNoteHighlightEnabled = m_highlightScoreNotes;
+            NotationActionController::setScoreNoteHighlightEnabled(m_highlightScoreNotes);
+        } else {
+            m_highlightScoreNotes = NotationActionController::isScoreNoteHighlightEnabled();
+            s_scoreNoteHighlightEnabled = m_highlightScoreNotes;
+        }
 
         const muse::String fxStr = score->metaTag(TAG_PR_PARTICLE_EFFECT);
-        m_particleEffect = fxStr.isEmpty() ? 0 : std::clamp(fxStr.toInt(), 0, 5);
+        m_particleEffect = fxStr.isEmpty() ? 0 : std::clamp(fxStr.toInt(), 0, 6);
         m_particles.clear();
         m_prevActiveKeys.clear();
         m_particleClock.invalidate();
@@ -504,6 +615,12 @@ void PianoRollView::onNotationChanged()
 
 void PianoRollView::onPlaybackStateChanged()
 {
+    if (s_videoExportActive) {
+        m_isPlaying = false;
+        m_repaintTimer.stop();
+        m_particleClock.invalidate();
+        return;
+    }
     const bool playing = playbackController() ? playbackController()->isPlaying() : false;
     if (m_isPlaying == playing) {
         return;
@@ -524,12 +641,35 @@ void PianoRollView::onPlaybackStateChanged()
             m_particleClock.invalidate();
         }
     } else {
-        m_repaintTimer.setInterval(refreshIntervalMsForView(this));
         m_frameClock.restart();
-        m_repaintTimer.start();
+        if (isVisible()) {
+            m_repaintTimer.setInterval(refreshIntervalMsForView(this));
+            m_repaintTimer.start();
+        } else {
+            m_repaintTimer.stop();
+            m_particleClock.invalidate();
+        }
     }
     m_isPlaying = playing;
     update();
+}
+
+void PianoRollView::itemChange(ItemChange change, const ItemChangeData& value)
+{
+    muse::uicomponents::QuickPaintedView::itemChange(change, value);
+    if (change == ItemVisibleHasChanged) {
+        if (value.boolValue) {
+            if (m_isPlaying && !s_videoExportActive && !m_repaintTimer.isActive()) {
+                m_repaintTimer.setInterval(refreshIntervalMsForView(this));
+                m_frameClock.restart();
+                m_repaintTimer.start();
+            }
+            update();
+        } else {
+            m_repaintTimer.stop();
+            m_particleClock.invalidate();
+        }
+    }
 }
 
 void PianoRollView::onSelectionChanged()
@@ -551,6 +691,13 @@ void PianoRollView::onSelectionChanged()
 
         // Static jump when playback is paused: jump the falling-notes cascade immediately
         // to the selected element's exact repeat-list time without pressing Play.
+        if (isVideoExportActive()) {
+            m_isPlaying = false;
+            m_repaintTimer.stop();
+            m_frameClock.invalidate();
+            m_particleClock.invalidate();
+            return;
+        }
         if (!m_isPlaying) {
             int selTick = -1;
             if (!notes.empty() && notes.front()) {
@@ -582,6 +729,7 @@ void PianoRollView::rebuildScoreCache()
     m_measureLines.clear();
     m_keyChanges.clear();
     m_maxNoteEndMs = 0.0;
+    m_maxNoteDurationMs = 12000.0;
     m_totalDurationMs = 0.0;
     m_scoreUsesEnglish = 0;
 
@@ -606,7 +754,70 @@ void PianoRollView::rebuildScoreCache()
     const RepeatList& rl = score->repeatList();
     const staff_idx_t nStaves = score->nstaves();
     const size_t nTracks = nStaves * VOICES;
-    const Staff* topStaff = score->staff(0);
+
+    // Populate available instruments (parts) and default to the first one so
+    // multiple instruments never overlap in the live Piano Roll.
+    const auto& scoreParts = score->parts();
+    QVariantList newParts;
+    newParts.reserve(int(scoreParts.size()));
+    for (size_t i = 0; i < scoreParts.size(); ++i) {
+        const Part* pt = scoreParts[i];
+        QString label = pt ? pt->partName().toQString().trimmed() : QString();
+        if (label.isEmpty() && pt) {
+            label = pt->instrumentName().toQString().trimmed();
+        }
+        if (label.isEmpty()) {
+            label = QStringLiteral("Instrumento %1").arg(i + 1);
+        }
+        QVariantMap item;
+        item.insert(QStringLiteral("label"), label);
+        item.insert(QStringLiteral("value"), int(i));
+        newParts.push_back(item);
+    }
+    if (newParts != m_availableParts) {
+        m_availableParts = newParts;
+        emit availablePartsChanged();
+    }
+    const int clampedPartIdx = newParts.isEmpty() ? 0 : std::clamp(m_selectedPartIndex, 0, int(newParts.size()) - 1);
+    if (clampedPartIdx != m_selectedPartIndex) {
+        m_selectedPartIndex = clampedPartIdx;
+        emit selectedPartIndexChanged();
+    }
+
+    std::unordered_set<staff_idx_t> allowedStaves;
+    staff_idx_t firstStaffIdx = 0;
+    size_t partStaffCount = 0;
+    bool partSingleIsBassClef = false;
+    if (!scoreParts.empty() && clampedPartIdx < int(scoreParts.size()) && scoreParts[clampedPartIdx]) {
+        const Part* selPart = scoreParts[clampedPartIdx];
+        bool firstSet = false;
+        for (const Staff* st : selPart->staves()) {
+            if (!st) {
+                continue;
+            }
+            const staff_idx_t idx = st->idx();
+            allowedStaves.insert(idx);
+            if (!firstSet || idx < firstStaffIdx) {
+                firstStaffIdx = idx;
+                firstSet = true;
+            }
+        }
+        partStaffCount = allowedStaves.size();
+        if (partStaffCount == 1 && !selPart->staves().empty() && selPart->staves().front()) {
+            const ClefType ct = selPart->staves().front()->defaultClefType().concertClef;
+            partSingleIsBassClef = (ct == ClefType::F
+                                    || ct == ClefType::F15_MB
+                                    || ct == ClefType::F8_VB
+                                    || ct == ClefType::F_8VA
+                                    || ct == ClefType::F_15MA
+                                    || ct == ClefType::F_B
+                                    || ct == ClefType::F_C
+                                    || ct == ClefType::F_F18C
+                                    || ct == ClefType::F_19C);
+        }
+    }
+    const bool filterByPart = !allowedStaves.empty();
+    const Staff* topStaff = filterByPart ? score->staff(firstStaffIdx) : score->staff(0);
 
     int minPitch = PIANO_MAX_MIDI;
     int maxPitch = PIANO_MIN_MIDI;
@@ -642,12 +853,15 @@ void PianoRollView::rebuildScoreCache()
                 const double startMs = rl.utick2utime(startUtick) * 1000.0;
 
                 for (track_idx_t tr = 0; tr < nTracks; ++tr) {
+                    const staff_idx_t sIdx = tr / VOICES;
+                    if (filterByPart && allowedStaves.find(sIdx) == allowedStaves.end()) {
+                        continue;
+                    }
                     EngravingItem* el = seg->element(tr);
                     if (!el || !el->isChord()) {
                         continue;
                     }
                     const Chord* chord = toChord(el);
-                    const staff_idx_t sIdx = tr / VOICES;
                     const bool isGrace = chord->isGrace();
 
                     for (const Note* note : chord->notes()) {
@@ -696,11 +910,14 @@ void PianoRollView::rebuildScoreCache()
                         prn.tpc = note->tpc();
                         prn.staffIdx = sIdx;
                         prn.isBlackKey = isBlackMidi(pitch);
-                        prn.isRightHand = (sIdx == 0);
+                        prn.isRightHand = filterByPart
+                            ? ((partStaffCount == 1) ? !partSingleIsBassClef : (sIdx == firstStaffIdx))
+                            : (sIdx == 0);
                         prn.isGrace = isGrace;
                         m_notes.push_back(prn);
 
                         m_maxNoteEndMs = std::max(m_maxNoteEndMs, noteEndMs);
+                        m_maxNoteDurationMs = std::max(m_maxNoteDurationMs, noteEndMs - noteStartMs);
                     }
                 }
             }
@@ -734,7 +951,13 @@ void PianoRollView::rebuildScoreCache()
             hi = std::min(PIANO_MAX_MIDI, lo + 28);
         }
         m_autoMinMidi = snapDownToWhite(lo);
+        while (m_autoMinMidi > PIANO_MIN_MIDI && isBlackMidi(m_autoMinMidi - 1)) {
+            m_autoMinMidi = snapDownToWhite(m_autoMinMidi - 1);
+        }
         m_autoMaxMidi = snapUpToWhite(hi);
+        while (m_autoMaxMidi < PIANO_MAX_MIDI && isBlackMidi(m_autoMaxMidi + 1)) {
+            m_autoMaxMidi = snapUpToWhite(m_autoMaxMidi + 1);
+        }
     } else {
         m_autoMinMidi = 36; // C2
         m_autoMaxMidi = 84; // C6
@@ -819,7 +1042,7 @@ void PianoRollView::buildKeyGeometries(const QRectF& keyboardRect)
 
 double PianoRollView::currentDisplayMs() const
 {
-    if (m_isPlaying && m_frameClock.isValid()) {
+    if (!isVideoExportActive() && m_isPlaying && m_frameClock.isValid()) {
         return m_anchorMs + double(m_frameClock.elapsed());
     }
     return m_anchorMs;
@@ -854,6 +1077,13 @@ bool PianoRollView::useEnglishLabels() const
 void PianoRollView::noteLabelParts(int tpc, int pitch, QString& baseOut, QString& accOut) const
 {
     const bool eng = useEnglishLabels();
+    const int cacheKey = (eng ? (1 << 16) : 0) | ((tpc & 0xFF) << 8) | (pitch & 0xFF);
+    if (auto it = m_labelCache.find(cacheKey); it != m_labelCache.end()) {
+        baseOut = it->second.base;
+        accOut = it->second.acc;
+        return;
+    }
+
     if (tpcIsValid(tpc)) {
         String baseStr;
         AccidentalVal accVal = AccidentalVal::NATURAL;
@@ -881,6 +1111,7 @@ void PianoRollView::noteLabelParts(int tpc, int pitch, QString& baseOut, QString
                 accOut.clear();
                 break;
             }
+            m_labelCache.emplace(cacheKey, CachedLabel { baseOut, accOut });
             return;
         }
     }
@@ -906,6 +1137,7 @@ void PianoRollView::noteLabelParts(int tpc, int pitch, QString& baseOut, QString
     } else {
         accOut.clear();
     }
+    m_labelCache.emplace(cacheKey, CachedLabel { baseOut, accOut });
 }
 
 void PianoRollView::paint(QPainter* painter)
@@ -1034,8 +1266,9 @@ void PianoRollView::paintFallingNotes(QPainter* painter, const QRectF& rollRect,
     labelFont.setBold(true);
     QFont accFont(QStringLiteral("Leland Text"));
 
-    // Binary search for notes that could overlap [nowMs, maxMs] (allowing long held/tied notes).
-    auto it = std::lower_bound(m_notes.begin(), m_notes.end(), nowMs - 12000.0,
+    // Binary search for notes that could overlap [nowMs, maxMs] using exact max note duration.
+    const double lookbackMs = std::max(12000.0, m_maxNoteDurationMs + 500.0);
+    auto it = std::lower_bound(m_notes.begin(), m_notes.end(), nowMs - lookbackMs,
                                [](const PianoRollNote& n, double t) { return n.startMs < t; });
 
     painter->save();
@@ -1076,6 +1309,7 @@ void PianoRollView::paintFallingNotes(QPainter* painter, const QRectF& rollRect,
 
         const QColor baseColor = n.isRightHand ? m_accentColor : m_leftHandColor;
         QColor fill = n.isBlackKey ? baseColor.darker(m_isDarkTheme ? 128 : 118) : baseColor;
+        const QColor unlitFill = fill;
         if (isActive) {
             fill = m_isDarkTheme ? fill.lighter(118) : mixColors(fill, Qt::white, 0.16);
         }
@@ -1097,41 +1331,59 @@ void PianoRollView::paintFallingNotes(QPainter* painter, const QRectF& rollRect,
             noteLabelParts(n.tpc, n.pitch, baseTxt, accTxt);
 
             int pxSize = std::clamp(int(std::min(barW * 0.46, 12.5)), 8, 13);
-            labelFont.setPixelSize(pxSize);
-            accFont.setPixelSize(std::max(pxSize + 1, 10));
+            static int s_cachedBasePx = -1;
+            static int s_cachedAccPx = -1;
+            static QFont s_cachedBaseFont(QStringLiteral("Poppins"));
+            static QFont s_cachedAccFont(QStringLiteral("Leland Text"));
+            static QFontMetricsF s_cachedBaseFm(s_cachedBaseFont);
+            static QFontMetricsF s_cachedAccFm(s_cachedAccFont);
 
-            QFontMetricsF fmBase(labelFont);
-            QFontMetricsF fmAcc(accFont);
-            qreal baseW = fmBase.horizontalAdvance(baseTxt);
-            qreal accW = accTxt.isEmpty() ? 0.0 : fmAcc.horizontalAdvance(accTxt);
+            auto getMetrics = [&](int basePx, int accPx) {
+                if (s_cachedBasePx != basePx) {
+                    s_cachedBasePx = basePx;
+                    s_cachedBaseFont.setBold(true);
+                    s_cachedBaseFont.setPixelSize(basePx);
+                    s_cachedBaseFm = QFontMetricsF(s_cachedBaseFont);
+                }
+                if (s_cachedAccPx != accPx) {
+                    s_cachedAccPx = accPx;
+                    s_cachedAccFont.setPixelSize(accPx);
+                    s_cachedAccFm = QFontMetricsF(s_cachedAccFont);
+                }
+            };
+
+            const int maxAccForHeight = std::max(5, int(barH) - 3);
+            const int accPxBase = std::min(std::max(pxSize, 5), maxAccForHeight);
+            getMetrics(pxSize, accPxBase);
+            qreal baseW = s_cachedBaseFm.horizontalAdvance(baseTxt);
+            qreal accW = accTxt.isEmpty() ? 0.0 : s_cachedAccFm.horizontalAdvance(accTxt);
             qreal gap = accTxt.isEmpty() ? 0.0 : 0.6;
             qreal totalW = baseW + gap + accW;
 
             if (totalW > barW - 2.0 && pxSize > 8) {
                 pxSize = std::max(8, pxSize - 2);
-                labelFont.setPixelSize(pxSize);
-                accFont.setPixelSize(std::max(pxSize + 1, 9));
-                fmBase = QFontMetricsF(labelFont);
-                fmAcc = QFontMetricsF(accFont);
-                baseW = fmBase.horizontalAdvance(baseTxt);
-                accW = accTxt.isEmpty() ? 0.0 : fmAcc.horizontalAdvance(accTxt);
+                const int accPxSmall = std::min(std::max(pxSize, 5), maxAccForHeight);
+                getMetrics(pxSize, accPxSmall);
+                baseW = s_cachedBaseFm.horizontalAdvance(baseTxt);
+                accW = accTxt.isEmpty() ? 0.0 : s_cachedAccFm.horizontalAdvance(accTxt);
                 gap = accTxt.isEmpty() ? 0.0 : 0.3;
                 totalW = baseW + gap + accW;
             }
 
             if (totalW <= barW - 1.5) {
-                painter->setPen(contrastingTextColor(fill));
+                painter->setPen(contrastingTextColor(unlitFill));
                 const qreal textAreaH = std::min(barRect.height(), 24.0);
                 const qreal textAreaTop = std::max(barRect.top(), barRect.bottom() - textAreaH);
                 const qreal startX = barRect.center().x() - totalW * 0.5;
-                const qreal baseY = textAreaTop + (textAreaH + fmBase.ascent() - fmBase.descent()) * 0.5;
+                const qreal baseY = textAreaTop + (textAreaH + s_cachedBaseFm.ascent() - s_cachedBaseFm.descent()) * 0.5;
 
-                painter->setFont(labelFont);
+                painter->setFont(s_cachedBaseFont);
                 painter->drawText(QPointF(startX, baseY), baseTxt);
 
                 if (!accTxt.isEmpty()) {
-                    painter->setFont(accFont);
-                    painter->drawText(QPointF(startX + baseW + gap, baseY - 0.5), accTxt);
+                    painter->setFont(s_cachedAccFont);
+                    const qreal accYOffset = (barH >= 18.0) ? -0.5 : 0.5;
+                    painter->drawText(QPointF(startX + baseW + gap, baseY + accYOffset), accTxt);
                 }
             }
         }
@@ -1143,6 +1395,7 @@ void PianoRollView::paintFallingNotes(QPainter* painter, const QRectF& rollRect,
 void PianoRollView::updateAndPaintParticles(QPainter* painter, const QRectF& rollRect,
                                             const std::unordered_map<int, int>& activeKeys)
 {
+    const bool isPlaying = m_isPlaying;
     constexpr size_t MAX_PARTICLES = 480;
     if (m_particles.size() < MAX_PARTICLES) {
         m_particles.resize(MAX_PARTICLES);
@@ -1154,11 +1407,25 @@ void PianoRollView::updateAndPaintParticles(QPainter* painter, const QRectF& rol
         return dist(rng);
     };
 
-    float dt = 1.0f / 60.0f;
-    if (m_particleClock.isValid()) {
-        dt = float(std::clamp(double(m_particleClock.nsecsElapsed()) * 1e-9, 0.0, 0.05));
+    bool hasLiveParticles = false;
+    for (const Particle& p : m_particles) {
+        if (p.alive) {
+            hasLiveParticles = true;
+            break;
+        }
     }
-    m_particleClock.restart();
+
+    float dt = 0.0f;
+    if (isPlaying || hasLiveParticles) {
+        dt = 1.0f / 60.0f;
+        if (m_particleClock.isValid()) {
+            dt = float(std::clamp(double(m_particleClock.nsecsElapsed()) * 1e-9, 0.0, 0.05));
+        }
+        m_particleClock.restart();
+    } else {
+        // Paused with no fading particles: never accumulate or step time on key/Shift repaints!
+        m_particleClock.invalidate();
+    }
 
     size_t writeCursor = 0;
     auto spawn = [&](const Particle& p) {
@@ -1297,6 +1564,94 @@ void PianoRollView::updateAndPaintParticles(QPainter* painter, const QRectF& rol
 
     painter->save();
     painter->setClipRect(rollRect);
+
+    // Draw compact electric starburst crown flare matching reference (Estallido = 6)
+    if (m_particleEffect == 6) {
+        static double s_flareTimeSec = 0.0;
+        if (isPlaying) {
+            s_flareTimeSec += double(dt);
+        }
+        const double tSec = s_flareTimeSec;
+        constexpr int N_SPIKES = 11;
+        constexpr double PI_VAL = 3.14159265358979323846;
+
+        for (const auto& [midi, handFlag] : activeKeys) {
+            auto it = m_keyRectByMidi.find(midi);
+            if (it == m_keyRectByMidi.end()) {
+                continue;
+            }
+            const QRectF& kr = it->second;
+            const qreal keyW = std::max(8.0, kr.width());
+            const qreal cx = kr.center().x();
+            const qreal cy = rollRect.bottom();
+            const QColor baseCol = ((handFlag & 1) != 0) ? m_accentColor : m_leftHandColor;
+            const QColor brightTip(
+                qRound(baseCol.red() * 0.34 + 255 * 0.66),
+                qRound(baseCol.green() * 0.34 + 255 * 0.66),
+                qRound(baseCol.blue() * 0.34 + 255 * 0.66));
+
+            // 1. Soft compact aura tightly hugging the key top edge
+            const qreal auraR = keyW * 0.98;
+            QRadialGradient rg(QPointF(cx, cy), auraR);
+            QColor a0 = brightTip;
+            a0.setAlpha(135);
+            QColor a1 = baseCol;
+            a1.setAlpha(72);
+            QColor a2 = baseCol;
+            a2.setAlpha(0);
+            rg.setColorAt(0.0, a0);
+            rg.setColorAt(0.45, a1);
+            rg.setColorAt(1.0, a2);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(rg);
+            painter->drawEllipse(QPointF(cx, cy), auraR, auraR * 0.62);
+
+            // 2. Stubby solid spiky electric crown (tightly bounded, no needle rays across adjacent keys)
+            auto buildCrown = [&](double scaleH, double baseSpread) -> QPolygonF {
+                QPolygonF poly;
+                poly << QPointF(cx - keyW * baseSpread, cy + 1.5);
+                for (int i = 0; i < N_SPIKES; ++i) {
+                    const double u = double(i) / double(N_SPIKES - 1);
+                    const double angle = (166.0 - u * 152.0) * (PI_VAL / 180.0);
+                    const uint32_t h = uint32_t(midi * 2654435761u + (i + 1) * 2246822519u);
+                    const double r01 = double(h & 0xFFFFu) / 65535.0;
+                    const double speed = 8.0 + r01 * 9.0;
+                    const double phase = r01 * 6.28318;
+                    const double flicker = 0.78 + 0.22 * std::sin(tSec * speed + phase);
+                    const bool isMajor = (i % 2 == 0);
+                    const double spikeH = keyW * scaleH * (0.55 + r01 * 0.45) * flicker * (isMajor ? 1.18 : 0.78);
+                    const double rawTx = cx + std::cos(angle) * (keyW * 0.40 + spikeH * 0.36);
+                    const double tx = std::clamp(rawTx, cx - keyW * 0.74, cx + keyW * 0.74);
+                    const double ty = cy - std::abs(std::sin(angle)) * (keyW * 0.22 + spikeH * 0.78);
+                    poly << QPointF(tx, ty);
+                    if (i < N_SPIKES - 1) {
+                        const double va = (166.0 - (u + 0.5 / double(N_SPIKES - 1)) * 152.0) * (PI_VAL / 180.0);
+                        const double vx = cx + std::cos(va) * keyW * 0.36;
+                        const double vy = cy - std::abs(std::sin(va)) * keyW * (0.26 + r01 * 0.14) * scaleH;
+                        poly << QPointF(vx, vy);
+                    }
+                }
+                poly << QPointF(cx + keyW * baseSpread, cy + 1.5);
+                return poly;
+            };
+
+            QColor outerCol = baseCol;
+            outerCol.setAlpha(215);
+            painter->setBrush(outerCol);
+            painter->drawPolygon(buildCrown(0.56, 0.54), Qt::WindingFill);
+
+            QColor innerCol = brightTip;
+            innerCol.setAlpha(235);
+            painter->setBrush(innerCol);
+            painter->drawPolygon(buildCrown(0.42, 0.48), Qt::WindingFill);
+
+            // 3. Solid glowing hit-edge bar
+            QColor edgeCol = brightTip;
+            edgeCol.setAlpha(235);
+            painter->setBrush(edgeCol);
+            painter->drawRect(QRectF(cx - keyW * 0.49, cy - 2.5, keyW * 0.98, 2.5));
+        }
+    }
 
     // Draw continuous contact glow bar under active keys when effect == Brillo (2)
     if (m_particleEffect == 2) {

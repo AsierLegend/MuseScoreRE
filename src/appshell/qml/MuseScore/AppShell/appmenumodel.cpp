@@ -442,7 +442,10 @@ MenuItem* AppMenuModel::makeToolsMenu()
                  },
                  "menu-auto-chords"),
         makeSeparator(),
+        makeMenuItem("toggle-score-note-highlight"),
+        makeSeparator(),
         makeMenuItem("export-msre-package"),
+        makeMenuItem("export-video-pianoroll"),
     };
 
     return makeMenu(TranslatableString("appshell/menu/tools", "&Tools"), toolsItems, "menu-tools");

@@ -23,6 +23,8 @@
 
 #include "internal/applicationuiactions.h"
 #include "dockwindow/idockwindow.h"
+#include "engraving/dom/score.h"
+#include "engraving/dom/system.h"
 
 #include "async/async.h"
 
@@ -128,6 +130,40 @@ void NotationPageModel::applyLayoutPreset(const QString& presetId)
         m_currentLayoutPreset = presetId;
         emit currentLayoutPresetChanged();
     }
+}
+
+void NotationPageModel::fitContinuousViewToHeight(double viewHeightPx)
+{
+    if (viewHeightPx <= 50.0) {
+        return;
+    }
+
+    INotationPtr notation = globalContext()->currentNotation();
+    if (!notation || notation->viewMode() != ViewMode::LINE || !notation->elements()) {
+        return;
+    }
+
+    mu::engraving::Score* score = notation->elements()->msScore();
+    if (!score || score->systems().empty()) {
+        return;
+    }
+
+    const mu::engraving::System* sys = score->systems().front();
+    if (!sys || !sys->ldata()) {
+        return;
+    }
+
+    const double spatium = score->style().spatium();
+    const double sysH = sys->ldata()->bbox().height();
+    const double totalH = sysH + 2.5 * spatium; // generous top/bottom margin so nothing is clipped
+    if (totalH <= 1.0) {
+        return;
+    }
+
+    const double desiredScaling = viewHeightPx / totalH;
+    int zoomPct = notationConfiguration()->zoomPercentageFromScaling(desiredScaling);
+    zoomPct = std::clamp(zoomPct, 25, 400);
+    dispatcher()->dispatch("zoom-x-percent", ActionData::make_arg1<int>(zoomPct));
 }
 
 void NotationPageModel::init()

@@ -96,7 +96,7 @@ ColumnLayout {
                 color: ui.theme.strokeColor
             }
 
-            // Left / Right hand toggles (matching keyboard left-to-right order)
+            // Left / Right hand toggles + inline color swatches (matching keyboard left-to-right order)
             Row {
                 spacing: 3
 
@@ -106,8 +106,84 @@ ColumnLayout {
                     isNarrow: true
                     minWidth: 0
                     margins: 8
-                    normalColor: pianoRollView.showLeftHand ? "#2a9d8f" : ui.theme.buttonColor
+                    normalColor: pianoRollView.showLeftHand ? pianoRollView.leftHandColor : ui.theme.buttonColor
                     onClicked: pianoRollView.showLeftHand = !pianoRollView.showLeftHand
+                }
+
+                Item {
+                    id: lhColorBtn
+                    width: 18
+                    height: 26
+
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 12
+                        height: 12
+                        radius: 6
+                        color: pianoRollView.leftHandColor
+                        border.width: 1
+                        border.color: ui.theme.strokeColor
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: lhColorPopup.open()
+                    }
+
+                    Popup {
+                        id: lhColorPopup
+                        x: 0
+                        y: lhColorBtn.height + 2
+                        padding: 6
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+                        background: Rectangle {
+                            color: ui.theme.popupBackgroundColor
+                            border.width: 1
+                            border.color: ui.theme.strokeColor
+                            radius: 4
+                        }
+
+                        contentItem: Column {
+                            spacing: 6
+                            Grid {
+                                columns: 4
+                                spacing: 5
+                                Repeater {
+                                    model: [ "#38B295", "#228B7E", "#3B82F6", "#6366F1", "#A855F7", "#EC4899", "#F59E0B", "#E05A5A" ]
+                                    delegate: Rectangle {
+                                        required property string modelData
+                                        width: 18
+                                        height: 18
+                                        radius: 9
+                                        color: modelData
+                                        border.width: pianoRollView.leftHandColor.toString().toLowerCase() === modelData.toLowerCase() ? 2 : 1
+                                        border.color: pianoRollView.leftHandColor.toString().toLowerCase() === modelData.toLowerCase() ? ui.theme.fontPrimaryColor : ui.theme.strokeColor
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            onClicked: {
+                                                pianoRollView.leftHandColor = modelData
+                                                lhColorPopup.close()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            FlatButton {
+                                width: parent.width
+                                height: 22
+                                isNarrow: true
+                                minWidth: 0
+                                text: "Por defecto"
+                                transparent: true
+                                onClicked: {
+                                    pianoRollView.resetHandColors()
+                                    lhColorPopup.close()
+                                }
+                            }
+                        }
+                    }
                 }
 
                 FlatButton {
@@ -116,8 +192,84 @@ ColumnLayout {
                     isNarrow: true
                     minWidth: 0
                     margins: 8
-                    accentButton: pianoRollView.showRightHand
+                    normalColor: pianoRollView.showRightHand ? pianoRollView.rightHandColor : ui.theme.buttonColor
                     onClicked: pianoRollView.showRightHand = !pianoRollView.showRightHand
+                }
+
+                Item {
+                    id: rhColorBtn
+                    width: 18
+                    height: 26
+
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 12
+                        height: 12
+                        radius: 6
+                        color: pianoRollView.rightHandColor
+                        border.width: 1
+                        border.color: ui.theme.strokeColor
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: rhColorPopup.open()
+                    }
+
+                    Popup {
+                        id: rhColorPopup
+                        x: 0
+                        y: rhColorBtn.height + 2
+                        padding: 6
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+                        background: Rectangle {
+                            color: ui.theme.popupBackgroundColor
+                            border.width: 1
+                            border.color: ui.theme.strokeColor
+                            radius: 4
+                        }
+
+                        contentItem: Column {
+                            spacing: 6
+                            Grid {
+                                columns: 4
+                                spacing: 5
+                                Repeater {
+                                    model: [ "#E05A5A", "#F43F5E", "#F97316", "#F59E0B", "#3B82F6", "#6366F1", "#A855F7", "#38B295" ]
+                                    delegate: Rectangle {
+                                        required property string modelData
+                                        width: 18
+                                        height: 18
+                                        radius: 9
+                                        color: modelData
+                                        border.width: pianoRollView.rightHandColor.toString().toLowerCase() === modelData.toLowerCase() ? 2 : 1
+                                        border.color: pianoRollView.rightHandColor.toString().toLowerCase() === modelData.toLowerCase() ? ui.theme.fontPrimaryColor : ui.theme.strokeColor
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            onClicked: {
+                                                pianoRollView.rightHandColor = modelData
+                                                rhColorPopup.close()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            FlatButton {
+                                width: parent.width
+                                height: 22
+                                isNarrow: true
+                                minWidth: 0
+                                text: "Por defecto"
+                                transparent: true
+                                onClicked: {
+                                    pianoRollView.resetHandColors()
+                                    rhColorPopup.close()
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -152,17 +304,6 @@ ColumnLayout {
                     onClicked: pianoRollView.showKeyLabels = !pianoRollView.showKeyLabels
                 }
 
-                FlatButton {
-                    text: "Iluminar"
-                    height: 26
-                    isNarrow: true
-                    minWidth: 0
-                    margins: 8
-                    accentButton: pianoRollView.highlightScoreNotes
-                    transparent: !pianoRollView.highlightScoreNotes
-                    onClicked: pianoRollView.highlightScoreNotes = !pianoRollView.highlightScoreNotes
-                }
-
                 Item {
                     id: particleDropdown
                     height: 26
@@ -175,7 +316,8 @@ ColumnLayout {
                         { label: "Brillo", value: 2 },
                         { label: "Humo", value: 3 },
                         { label: "Ondas", value: 4 },
-                        { label: "Brasas", value: 5 }
+                        { label: "Brasas", value: 5 },
+                        { label: "Estallido", value: 6 }
                     ]
                     readonly property int currentIndex: Math.max(0, Math.min(model.length - 1, pianoRollView.particleEffect))
                     readonly property bool isOpened: particlePopup.opened
@@ -292,6 +434,131 @@ ColumnLayout {
                     margins: 8
                     transparent: true
                     onClicked: pianoRollView.resetZoom()
+                }
+            }
+
+            // Instrument / staff-system selector (shown only on multi-instrument scores)
+            Rectangle {
+                visible: pianoRollView.hasMultipleParts
+                width: 1
+                height: 20
+                color: ui.theme.strokeColor
+            }
+
+            Item {
+                id: partDropdown
+                visible: pianoRollView.hasMultipleParts
+                height: 26
+                width: partBtnRow.implicitWidth + 18
+
+                readonly property var model: pianoRollView.availableParts
+                readonly property int currentIndex: (model && model.length > 0)
+                    ? Math.max(0, Math.min(model.length - 1, pianoRollView.selectedPartIndex))
+                    : 0
+                readonly property bool isOpened: partPopup.opened
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 3
+                    color: partDropdown.isOpened || partMouse.containsMouse ? ui.theme.buttonColor : "transparent"
+                    opacity: partDropdown.isOpened ? ui.theme.buttonOpacityHit : (partMouse.containsMouse ? ui.theme.buttonOpacityHover : 1.0)
+                    border.width: ui.theme.borderWidth
+                    border.color: partDropdown.isOpened || partMouse.containsMouse ? ui.theme.strokeColor : "transparent"
+                }
+
+                Row {
+                    id: partBtnRow
+                    anchors.centerIn: parent
+                    spacing: 5
+
+                    StyledTextLabel {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: (partDropdown.model && partDropdown.model.length > partDropdown.currentIndex)
+                              ? partDropdown.model[partDropdown.currentIndex].label
+                              : ""
+                        font: ui.theme.bodyFont
+                    }
+
+                    StyledIconLabel {
+                        anchors.verticalCenter: parent.verticalCenter
+                        iconCode: IconCode.SMALL_ARROW_DOWN
+                    }
+                }
+
+                MouseArea {
+                    id: partMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: {
+                        if (partPopup.opened) {
+                            partPopup.close()
+                        } else {
+                            partPopup.open()
+                        }
+                    }
+                }
+
+                Popup {
+                    id: partPopup
+                    x: 0
+                    y: partDropdown.height + 2
+                    padding: 0
+                    width: Math.max(150, partDropdown.width)
+                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+                    background: Rectangle {
+                        color: ui.theme.popupBackgroundColor
+                        border.width: 1
+                        border.color: ui.theme.strokeColor
+                        radius: 4
+                    }
+
+                    contentItem: Column {
+                        width: partPopup.width
+                        spacing: 0
+
+                        Repeater {
+                            model: partDropdown.model
+                            delegate: Item {
+                                id: partItem
+                                required property var modelData
+                                required property int index
+                                width: partPopup.width
+                                height: 28
+
+                                readonly property bool isCurrent: partItem.index === partDropdown.currentIndex
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    anchors.margins: 1
+                                    radius: 2
+                                    color: partItemMouse.containsMouse || partItem.isCurrent ? ui.theme.accentColor : "transparent"
+                                    opacity: partItemMouse.containsMouse ? ui.theme.accentOpacityHit : (partItem.isCurrent ? ui.theme.accentOpacityNormal : 1.0)
+                                }
+
+                                StyledTextLabel {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    horizontalAlignment: Text.AlignLeft
+                                    font: ui.theme.bodyFont
+                                    text: partItem.modelData.label
+                                }
+
+                                MouseArea {
+                                    id: partItemMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    onClicked: {
+                                        pianoRollView.selectedPartIndex = partItem.modelData.value
+                                        partPopup.close()
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

@@ -66,6 +66,7 @@ public:
 
     Q_INVOKABLE void init();
     Q_INVOKABLE void applyLayoutPreset(const QString& presetId);
+    Q_INVOKABLE void fitContinuousViewToHeight(double viewHeightPx);
 
     Q_INVOKABLE QString notationToolBarName() const;
     Q_INVOKABLE QString playbackToolBarName() const;

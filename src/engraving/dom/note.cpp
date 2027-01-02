@@ -28,6 +28,7 @@
 #include "note.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 
 #include "translation.h"
@@ -619,6 +620,7 @@ Note::SolfegeRoundedSquareMetrics Note::solfegeRoundedSquareMetrics(const Note* 
     constexpr double PAD_X_FACTOR = 0.22;
     constexpr double CORNER_FACTOR = 0.20;
     constexpr double OUTLINE_FACTOR = 0.085;
+    constexpr double REF_PT = 100.0;
 
     m.fontFamily = u"Poppins";
     m.height = sp * HEIGHT_FACTOR;
@@ -627,30 +629,71 @@ Note::SolfegeRoundedSquareMetrics Note::solfegeRoundedSquareMetrics(const Note* 
 
     const double padX = sp * PAD_X_FACTOR;
 
-    // Measure at a large reference size to avoid 1pt hinting/rounding artifacts.
-    constexpr double REF_PT = 100.0;
-    Font refFont(m.fontFamily, Font::Type::Text);
-    refFont.setBold(true);
-    refFont.setPointSizeF(REF_PT);
-    const FontMetrics refFm(refFont);
+    // Cache tight ink bounds for all 14 fixed labels (7 solfege + 7 English) at a large
+    // reference size so layout/repaint never repeat text shaping.
+    struct LabelMetricsCache {
+        RectF refHeightRect;
+        std::array<RectF, 14> sylRects {};
+    };
+    static const LabelMetricsCache cache = []() {
+        LabelMetricsCache c;
+        Font refFont(u"Poppins", Font::Type::Text);
+        refFont.setBold(true);
+        refFont.setPointSizeF(REF_PT);
+        const FontMetrics refFm(refFont);
+        c.refHeightRect = refFm.tightBoundingRect(u"do");
+        static constexpr const char16_t* LABELS[14] = {
+            u"do", u"re", u"mi", u"fa", u"sol", u"la", u"si",
+            u"C",  u"D",  u"E",  u"F",  u"G",   u"A",  u"B"
+        };
+        for (size_t i = 0; i < 14; ++i) {
+            c.sylRects[i] = refFm.tightBoundingRect(String(LABELS[i]));
+        }
+        return c;
+    }();
 
-    const RectF refHeightRect = refFm.tightBoundingRect(u"do");
-    if (refHeightRect.height() > 0.0) {
+    auto labelCacheIndex = [](int tpc, NoteHeadScheme scheme) -> int {
+        const Char stepName = tpc2stepName(tpc);
+        int stepIdx = -1;
+        if (stepName == u'C') {
+            stepIdx = 0;
+        } else if (stepName == u'D') {
+            stepIdx = 1;
+        } else if (stepName == u'E') {
+            stepIdx = 2;
+        } else if (stepName == u'F') {
+            stepIdx = 3;
+        } else if (stepName == u'G') {
+            stepIdx = 4;
+        } else if (stepName == u'A') {
+            stepIdx = 5;
+        } else if (stepName == u'B') {
+            stepIdx = 6;
+        }
+        if (stepIdx < 0) {
+            return -1;
+        }
+        return (scheme == NoteHeadScheme::HEAD_PITCHNAME_ROUNDED_SQUARE) ? (stepIdx + 7) : stepIdx;
+    };
+
+    if (cache.refHeightRect.height() > 0.0) {
         const double targetInkH = m.height * TEXT_HEIGHT_RATIO;
-        const double scale = targetInkH / refHeightRect.height();
+        const double scale = targetInkH / cache.refHeightRect.height();
         m.fontPointSize = REF_PT * scale;
 
-        const String syllable = solfegeRoundedSquareSyllable(note->tpc(), resolveHeadScheme(note));
-        const RectF sylRect = !syllable.empty() ? refFm.tightBoundingRect(syllable) : refHeightRect;
-        const double sylW = !syllable.empty() ? (sylRect.width() * scale) : 0.0;
+        const int idx = labelCacheIndex(note->tpc(), resolveHeadScheme(note));
+        const RectF& sylRect = (idx >= 0) ? cache.sylRects[size_t(idx)] : cache.refHeightRect;
+        const double sylW = (idx >= 0) ? (sylRect.width() * scale) : 0.0;
         m.width = sylW + 2.0 * padX;
 
-        // Center each syllable's tight ink bounds vertically inside its box while keeping
+        // Center each syllable's tight ink bounds inside its box while keeping
         // the exact same fontPointSize across all 7 syllables.
+        m.textCenterOffsetX = -(sylRect.x() + sylRect.width() * 0.5) * scale;
         m.baselineOffsetY = -(sylRect.y() + sylRect.height() * 0.5) * scale;
     } else {
         m.fontPointSize = 10.0 * (sp / note->defaultSpatium());
         m.width = sp * 1.20;
+        m.textCenterOffsetX = 0.0;
         m.baselineOffsetY = 0.0;
     }
 

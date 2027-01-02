@@ -1714,6 +1714,13 @@ void TDraw::drawTextBase(const TextBase* item, Painter* painter, const PaintOpti
             painter->setNoPen();
         }
         Color bg(item->bgColor());
+        if (opt.invertColors && bg.alpha() > 0) {
+            const double bgLum = 0.2126 * bg.red() + 0.7152 * bg.green() + 0.0722 * bg.blue();
+            if (bgLum > 180.0) {
+                // Darken light pill backgrounds (e.g. key-marker pills) when score colors are inverted
+                bg = Color(0x23, 0x26, 0x2D, bg.alpha());
+            }
+        }
         painter->setBrush(bg.alpha() ? Brush(bg) : BrushStyle::NoBrush);
         if (item->circle()) {
             painter->drawEllipse(ldata->frame);
@@ -1947,6 +1954,13 @@ void TDraw::draw(const Harmony* item, Painter* painter, const PaintOptions& opt)
             painter->setNoPen();
         }
         Color bg(item->bgColor());
+        if (opt.invertColors && bg.alpha() > 0) {
+            const double bgLum = 0.2126 * bg.red() + 0.7152 * bg.green() + 0.0722 * bg.blue();
+            if (bgLum > 180.0) {
+                // Darken light pill backgrounds (e.g. key-marker pills) when score colors are inverted
+                bg = Color(0x23, 0x26, 0x2D, bg.alpha());
+            }
+        }
         painter->setBrush(bg.alpha() ? Brush(bg) : BrushStyle::NoBrush);
         if (item->circle()) {
             painter->drawArc(ldata->frame, 0, 5760);
@@ -2369,6 +2383,8 @@ void TDraw::draw(const Note* item, Painter* painter, const PaintOptions& opt)
             const bool isFilled = headSym == SymId::noteheadSquareBlack || headSym == SymId::noteheadSquareBlackLarge;
             // Preserve warning/critical/selection colors already set on the painter.
             const Color noteColor = painter->pen().color();
+            const double noteLum = 0.2126 * noteColor.red() + 0.7152 * noteColor.green() + 0.0722 * noteColor.blue();
+            const Color innerBg = (opt.invertColors || noteLum > 140.0) ? Color(0, 0, 0) : config->noteBackgroundColor();
             const double outlineWidth = m.outlineWidth;
             const double cornerRadius = std::min({ m.cornerRadius, headBox.width() * 0.5, headBox.height() * 0.5 });
 
@@ -2392,7 +2408,7 @@ void TDraw::draw(const Note* item, Painter* painter, const PaintOptions& opt)
                                                               outlineBox.height() * 0.5 });
 
                 painter->setNoPen();
-                painter->setBrush(Brush(config->noteBackgroundColor()));
+                painter->setBrush(Brush(innerBg));
                 painter->drawRoundedRect(outlineBox, outlineCornerRadius, outlineCornerRadius);
 
                 Pen pen(noteColor);
@@ -2410,14 +2426,11 @@ void TDraw::draw(const Note* item, Painter* painter, const PaintOptions& opt)
                 font.setBold(true);
                 font.setPointSizeF(m.fontPointSize);
 
-                const FontMetrics fm(font);
-                const RectF textRect = fm.tightBoundingRect(syllable);
-
                 painter->setFont(font);
-                painter->setPen(isFilled ? config->noteBackgroundColor() : noteColor);
+                painter->setPen(isFilled ? innerBg : noteColor);
 
                 const PointF targetCenter = headBox.center();
-                const double drawX = targetCenter.x() - (textRect.x() + textRect.width() * 0.5);
+                const double drawX = targetCenter.x() + m.textCenterOffsetX;
                 const double drawY = targetCenter.y() + m.baselineOffsetY;
                 painter->drawText(PointF(drawX, drawY), syllable);
             }

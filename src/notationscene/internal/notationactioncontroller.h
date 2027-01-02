@@ -77,6 +77,16 @@ public:
     bool includeChordInversions() const { return m_includeChordInversions; }
     muse::async::Notification includeChordInversionsChanged() const { return m_includeChordInversionsChanged; }
 
+    static bool isScoreNoteHighlightEnabled();
+    static void setScoreNoteHighlightEnabled(bool enable);
+    muse::async::Notification scoreNoteHighlightChanged() const { return m_scoreNoteHighlightChanged; }
+
+    static QColor leftHandColor(bool isDarkTheme);
+    static QColor rightHandColor(const QColor& fallbackAccent);
+    static void setCustomLeftHandColor(const QColor& color);
+    static void setCustomRightHandColor(const QColor& color);
+    static void resetCustomHandColors();
+
     using EngravingDebuggingOptions = engraving::IEngravingConfiguration::DebuggingOptions;
     static const std::unordered_map<muse::actions::ActionCode, bool EngravingDebuggingOptions::*> engravingDebuggingActions;
 
@@ -157,9 +167,11 @@ private:
     void predictChordsOnly();
     void predictFunctionsOnly();
     void toggleChordInversions();
+    void toggleScoreNoteHighlight();
     void clearChords();
     void runPredictChords(int mode, const muse::TranslatableString& undoName);
     void exportMsrePackage();
+    void openVideoExportDialog();
 
     void resetState();
     void resetStretch();
@@ -291,6 +303,7 @@ private:
     muse::async::Notification m_currentNotationNoteInputChanged;
     bool m_includeChordInversions = false;
     muse::async::Notification m_includeChordInversionsChanged;
+    muse::async::Notification m_scoreNoteHighlightChanged;
 
     using IsActionEnabledFunc = std::function<bool ()>;
     std::map<muse::actions::ActionCode, IsActionEnabledFunc> m_isEnabledMap;

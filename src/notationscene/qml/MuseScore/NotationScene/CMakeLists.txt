@@ -160,6 +160,8 @@ qt_add_qml_module(notationscene_qml
         styledialog/voltaspagemodel.h
         timelineview.cpp
         timelineview.h
+        videoexportdialogmodel.cpp
+        videoexportdialogmodel.h
 
     QML_FILES
         AbstractElementPopup.qml
@@ -240,6 +242,7 @@ qt_add_qml_module(notationscene_qml
         Timeline.qml
         UndoHistoryPanel.qml
         UndoRedoToolBar.qml
+        VideoExportDialog.qml
         ViewModeControl.qml
         ZoomControl.qml
 

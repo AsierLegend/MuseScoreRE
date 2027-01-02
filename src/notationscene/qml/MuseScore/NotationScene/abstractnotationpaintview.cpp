@@ -44,6 +44,7 @@
 #include "engraving/dom/score.h"
 #include "engraving/dom/segment.h"
 #include "engraving/dom/tie.h"
+#include "notationscene/internal/notationactioncontroller.h"
 #include "pianoroll/pianorollview.h"
 
 #include <QCursor>
@@ -89,6 +90,12 @@ public:
 };
 
 struct HighlightClock {
+    struct TieChainEntry {
+        const mu::engraving::Note* note = nullptr;
+        double sMs = 0.0;
+        double eMs = 0.0;
+    };
+
     double anchorMs = 0.0;
     double displayMs = 0.0;
     bool hasDisplay = false;
@@ -99,8 +106,11 @@ struct HighlightClock {
     QColor accent { 56, 132, 244 };
     QColor leftColor { 42, 157, 143 };
     HighlightOverlayItem* overlay = nullptr;
+    QQuickItem* cursorItem = nullptr;
     QRectF lastDirtyRect;
     QRectF curDirtyRect;
+    std::unordered_set<const mu::engraving::Note*> visitedHeads;
+    std::vector<TieChainEntry> tieChain;
     QElapsedTimer elapsed;
     QElapsedTimer frameTimer;
     QTimer timer;
@@ -229,6 +239,9 @@ static HighlightClock* getOrCreateHighlightClock(AbstractNotationPaintView* view
                 c->timer.stop();
                 if (c->overlay) {
                     c->overlay->setVisible(false);
+                }
+                if (c->cursorItem) {
+                    c->cursorItem->setOpacity(1.0);
                 }
             }
         });
@@ -914,20 +927,40 @@ void AbstractNotationPaintView::paint(QPainter* qp)
                 const double nowMs = c->advanceDisplayMs();
                 INotationPlaybackPtr np = notationPlayback();
                 const RectF logicalRect = toLogical(RectF(0.0, 0.0, width(), height()));
-                const QColor accent = c->accent;
-                const QColor leftColor = c->leftColor;
+                const QColor accent = NotationActionController::rightHandColor(c->accent);
+                const QColor leftColor = NotationActionController::leftHandColor(false);
                 const Transform viewMatrix = c->viewMatrix;
                 const qreal guiScalingVal = c->guiScaling;
                 Transform guiScalingComp;
                 guiScalingComp.scale(guiScalingVal, guiScalingVal);
 
+                c->cursorItem = m_playbackCursorItem;
                 if (m_playbackCursorItem) {
-                    m_playbackCursorItem->setOpacity(0.45);
+                    m_playbackCursorItem->setOpacity(0.78);
                 }
 
                 const int curUtick = np->secToPlayedTick(nowMs / 1000.0);
                 const int curTick = np->secToTick(nowMs / 1000.0);
                 const int utickOffset = curUtick - curTick;
+                const auto& repeatList = score->repeatList();
+                auto tickToNearestPlayedUtick = [&](int rawTick) -> int {
+                    int bestUtick = std::max(0, rawTick + utickOffset);
+                    int bestDist = std::abs(bestUtick - curUtick);
+                    for (const mu::engraving::RepeatSegment* rs : repeatList) {
+                        if (!rs) {
+                            continue;
+                        }
+                        if (rawTick >= rs->tick && rawTick < rs->tick + rs->len()) {
+                            const int candidate = std::max(0, rawTick + (rs->utick - rs->tick));
+                            const int dist = std::abs(candidate - curUtick);
+                            if (dist < bestDist) {
+                                bestDist = dist;
+                                bestUtick = candidate;
+                            }
+                        }
+                    }
+                    return bestUtick;
+                };
                 const mu::engraving::Measure* curM = score->tick2measure(
                     mu::engraving::Fraction::fromTicks(std::max(0, curTick)));
                 if (!curM) {
@@ -959,15 +992,39 @@ void AbstractNotationPaintView::paint(QPainter* qp)
                     if (!nextSeg && curM->nextMeasure() && curM->nextMeasure()->system() == curM->system()) {
                         scanMeasure(curM->nextMeasure());
                     }
+                    auto segmentNoteCenterX = [](const mu::engraving::Segment* s) -> qreal {
+                        if (!s) {
+                            return 0.0;
+                        }
+                        const size_t nTr = s->score() ? s->score()->nstaves() * mu::engraving::VOICES : 0;
+                        qreal sumX = 0.0;
+                        int count = 0;
+                        for (size_t tr = 0; tr < nTr; ++tr) {
+                            const mu::engraving::EngravingItem* el = s->element(tr);
+                            if (!el || !el->isChord()) {
+                                continue;
+                            }
+                            const mu::engraving::Chord* ch = mu::engraving::toChord(el);
+                            if (ch->isGrace() || !ch->visible() || ch->notes().empty()) {
+                                continue;
+                            }
+                            const mu::engraving::Note* n = ch->notes().front();
+                            if (n && n->visible() && n->ldata()) {
+                                sumX += n->pagePos().x() + n->ldata()->bbox().center().x();
+                                ++count;
+                            }
+                        }
+                        return count > 0 ? (sumX / count) : (s->pagePos().x() + s->width() * 0.5);
+                    };
                     if (prevSeg) {
                         const double prevMs = np->playedTickToSec(
                             std::max(0, prevSeg->tick().ticks() + utickOffset)) * 1000.0;
-                        const qreal prevX = prevSeg->pagePos().x() + prevSeg->width() * 0.5;
+                        const qreal prevX = segmentNoteCenterX(prevSeg);
                         if (nextSeg && nextSeg->measure() && prevSeg->measure()
                             && nextSeg->measure()->system() == prevSeg->measure()->system()) {
                             const double nextMs = np->playedTickToSec(
                                 std::max(0, nextSeg->tick().ticks() + utickOffset)) * 1000.0;
-                            const qreal nextX = nextSeg->pagePos().x() + nextSeg->width() * 0.5;
+                            const qreal nextX = segmentNoteCenterX(nextSeg);
                             const double frac = (nextMs > prevMs)
                                 ? std::clamp((nowMs - prevMs) / (nextMs - prevMs), 0.0, 1.0) : 0.0;
                             smoothCursorLogX = prevX + (nextX - prevX) * frac;
@@ -993,27 +1050,34 @@ void AbstractNotationPaintView::paint(QPainter* qp)
                 QRectF curBand;
                 if (hasCursorRect) {
                     const QRectF scrCursor = fromLogical(cursorRectLog).toQRectF();
-                    const qreal bandPad = std::max(36.0, spatium * 4.0 * viewMatrix.m11());
+                    const qreal bandPad = std::max(64.0, spatium * 8.0 * viewMatrix.m11());
                     curBand = QRectF(0.0, scrCursor.top() - bandPad,
                                      width(), scrCursor.height() + bandPad * 2.0)
                         .intersected(QRectF(0.0, 0.0, width(), height()));
                 }
-                if (curBand.isValid() && c->lastDirtyRect.isValid()
-                    && !c->lastDirtyRect.contains(curBand)) {
-                    // System changed: union previous & new system strips so no old glow remains
-                    const QRectF unionR = c->lastDirtyRect.united(curBand);
-                    c->lastDirtyRect = curBand;
-                    c->overlay->update(unionR.toAlignedRect());
-                } else {
-                    c->lastDirtyRect = curBand;
-                }
+                const QRectF prevDirtyRect = c->lastDirtyRect;
+                auto markDirtyLogical = [&](const RectF& logRect) {
+                    if (logRect.isNull() || logRect.isEmpty()) {
+                        return;
+                    }
+                    const QRectF scr = fromLogical(logRect).toQRectF().adjusted(-6.0, -6.0, 6.0, 6.0)
+                        .intersected(QRectF(0.0, 0.0, width(), height()));
+                    if (!scr.isEmpty()) {
+                        curBand = curBand.isValid() ? curBand.united(scr) : scr;
+                    }
+                };
 
                 oqp->save();
                 oqp->setWorldTransform(fullTx);
                 oqp->setRenderHint(QPainter::Antialiasing, true);
 
-                auto drawNoteGlow = [&](const RectF& nb, const QColor& col, double decayT, double intensity) {
-                    if (intensity <= 0.01 || !logicalRect.intersects(nb)) {
+                auto drawNoteGlow = [&](const mu::engraving::Note* note, const RectF& nb,
+                                        const QColor& col, double decayT, double intensity) {
+                    if (intensity <= 0.01 || !note || !note->visible()
+                        || (note->chord() && !note->chord()->visible())
+                        || note->color().alpha() == 0
+                        || nb.width() < 0.5 || nb.height() < 0.5
+                        || !logicalRect.intersects(nb)) {
                         return;
                     }
                     const double pulse = 1.0 + 0.18 * decayT * decayT * intensity;
@@ -1021,22 +1085,47 @@ void AbstractNotationPaintView::paint(QPainter* qp)
                     const qreal cy = nb.center().y();
                     const qreal hw = nb.width() * 0.5 * pulse;
                     const qreal hh = nb.height() * 0.5 * pulse;
+                    markDirtyLogical(RectF(cx - hw * 1.4, cy - hh * 1.4, hw * 2.8, hh * 2.8));
+
+                    const bool isRoundedSquare = note
+                        && mu::engraving::Note::isRoundedSquareLabelScheme(
+                            mu::engraving::Note::resolveHeadScheme(note));
 
                     QColor halo = col;
                     halo.setAlpha(qRound((75 + 85 * decayT) * intensity));
-                    oqp->setPen(Qt::NoPen);
-                    oqp->setBrush(halo);
-                    oqp->drawRoundedRect(QRectF(cx - hw * 1.28, cy - hh * 1.28, hw * 2.56, hh * 2.56),
-                                         hh * 0.72, hh * 0.72);
-
                     QColor fill = col;
                     fill.setAlpha(qRound((110 + 70 * decayT) * intensity));
                     QColor border = col.lighter(125);
                     border.setAlpha(qRound(235 * intensity));
-                    oqp->setPen(QPen(border, std::max(1.0, nb.height() * 0.09)));
-                    oqp->setBrush(fill);
-                    oqp->drawRoundedRect(QRectF(cx - hw, cy - hh, hw * 2.0, hh * 2.0),
-                                         hh * 0.45, hh * 0.45);
+                    const qreal borderW = std::max(1.0, nb.height() * 0.09);
+
+                    if (isRoundedSquare) {
+                        oqp->setPen(Qt::NoPen);
+                        oqp->setBrush(halo);
+                        oqp->drawRoundedRect(QRectF(cx - hw * 1.28, cy - hh * 1.28, hw * 2.56, hh * 2.56),
+                                             hh * 0.72, hh * 0.72);
+                        oqp->setPen(QPen(border, borderW));
+                        oqp->setBrush(fill);
+                        oqp->drawRoundedRect(QRectF(cx - hw, cy - hh, hw * 2.0, hh * 2.0),
+                                             hh * 0.45, hh * 0.45);
+                    } else {
+                        // Match MuseScore's oval notehead geometry (tilted ~-19 deg for non-whole notes)
+                        const bool isWhole = note && (note->headType() == mu::engraving::NoteHeadType::HEAD_WHOLE);
+                        oqp->save();
+                        oqp->translate(cx, cy);
+                        if (!isWhole) {
+                            oqp->rotate(-19.0);
+                        }
+                        const qreal rx = hw * (isWhole ? 1.04 : 1.06);
+                        const qreal ry = hh * (isWhole ? 0.98 : 0.88);
+                        oqp->setPen(Qt::NoPen);
+                        oqp->setBrush(halo);
+                        oqp->drawEllipse(QPointF(0.0, 0.0), rx * 1.30, ry * 1.30);
+                        oqp->setPen(QPen(border, borderW));
+                        oqp->setBrush(fill);
+                        oqp->drawEllipse(QPointF(0.0, 0.0), rx, ry);
+                        oqp->restore();
+                    }
                 };
 
                 auto drawSlurTieCurveGlow = [&](const mu::engraving::SlurTie* st, double prog,
@@ -1065,6 +1154,7 @@ void AbstractNotationPaintView::paint(QPainter* qp)
                         if (!logicalRect.intersects(RectF::fromQRectF(bounds))) {
                             continue;
                         }
+                        markDirtyLogical(RectF::fromQRectF(bounds));
 
                         const mu::engraving::CubicBezier bez(p0, c1, c2, p3);
                         double segProg = 0.0;
@@ -1145,12 +1235,9 @@ void AbstractNotationPaintView::paint(QPainter* qp)
                     }
                 };
 
-                struct TieChainEntry {
-                    const mu::engraving::Note* note = nullptr;
-                    double sMs = 0.0;
-                    double eMs = 0.0;
-                };
-                std::unordered_set<const mu::engraving::Note*> visitedHeads;
+                auto& visitedHeads = c->visitedHeads;
+                visitedHeads.clear();
+                auto& chain = c->tieChain;
                 const int startMTick = startM->tick().ticks();
 
                 for (const mu::engraving::Measure* m = startM; m && m != curM->nextMeasure(); m = m->nextMeasure()) {
@@ -1160,7 +1247,7 @@ void AbstractNotationPaintView::paint(QPainter* qp)
                         if (sTick > curTick + 480) {
                             break;
                         }
-                        const int sUtick = std::max(0, sTick + utickOffset);
+                        const int sUtick = tickToNearestPlayedUtick(sTick);
                         const double segBaseMs = np->playedTickToSec(sUtick) * 1000.0;
                         if (segBaseMs > nowMs + 260.0) {
                             continue;
@@ -1181,23 +1268,23 @@ void AbstractNotationPaintView::paint(QPainter* qp)
                             const auto& gBefore = chord->graceNotesBefore();
                             if (!gBefore.empty()) {
                                 const double gCount = double(gBefore.size());
-                                const double gDurMs = std::clamp(65.0, 45.0, 220.0 / gCount);
+                                const double gDurMs = std::clamp(45.0, 28.0, 140.0 / gCount);
                                 const double gBlockStart = segBaseMs - gDurMs * gCount;
-                                if (nowMs >= gBlockStart - 10.0 && nowMs <= segBaseMs + 80.0) {
+                                if (nowMs >= gBlockStart - 8.0 && nowMs <= segBaseMs + 40.0) {
                                     for (size_t gi = 0; gi < gBefore.size(); ++gi) {
                                         const mu::engraving::Chord* gc = gBefore[gi];
-                                        if (!gc) {
+                                        if (!gc || !gc->visible()) {
                                             continue;
                                         }
                                         const double gs = gBlockStart + gDurMs * double(gi);
                                         const double ge = gs + gDurMs;
-                                        if (nowMs >= gs && nowMs <= ge + 60.0) {
-                                            const double gDecay = std::clamp(1.0 - (nowMs - gs) / (gDurMs + 60.0), 0.0, 1.0);
+                                        if (nowMs >= gs && nowMs <= ge + 30.0) {
+                                            const double gDecay = std::clamp(1.0 - (nowMs - gs) / (gDurMs + 30.0), 0.0, 1.0);
                                             for (const mu::engraving::Note* gn : gc->notes()) {
-                                                if (!gn) {
+                                                if (!gn || !gn->visible() || !gn->ldata()) {
                                                     continue;
                                                 }
-                                                drawNoteGlow(gn->ldata()->bbox().translated(gn->pagePos()),
+                                                drawNoteGlow(gn, gn->ldata()->bbox().translated(gn->pagePos()),
                                                              baseCol, gDecay, 0.95);
                                             }
                                         }
@@ -1229,19 +1316,16 @@ void AbstractNotationPaintView::paint(QPainter* qp)
                                     continue;
                                 }
 
-                                std::vector<TieChainEntry> chain;
+                                chain.clear();
                                 const mu::engraving::Note* cur = head;
                                 int safety = 0;
-                                int headTick = head->chord()->tick().ticks();
-                                int accTicks = 0;
                                 while (cur && cur->chord() && safety < 64) {
                                     const int durTicks = std::max(1, cur->chord()->actualTicks().ticks());
-                                    const int cUtickStart = std::max(0, headTick + utickOffset + accTicks);
+                                    const int cUtickStart = tickToNearestPlayedUtick(cur->chord()->tick().ticks());
                                     const int cUtickEnd = cUtickStart + durTicks;
                                     chain.push_back({ cur,
                                         np->playedTickToSec(cUtickStart) * 1000.0,
                                         np->playedTickToSec(cUtickEnd) * 1000.0 });
-                                    accTicks += durTicks;
                                     if (cur->tieFor() && cur->tieFor()->endNote()) {
                                         cur = cur->tieFor()->endNote();
                                     } else {
@@ -1259,9 +1343,12 @@ void AbstractNotationPaintView::paint(QPainter* qp)
                                 }
 
                                 if (chain.size() == 1) {
+                                    if (!head->ldata()) {
+                                        continue;
+                                    }
                                     const RectF nb = head->ldata()->bbox().translated(head->pagePos());
                                     const double decayT = std::clamp(1.0 - std::max(0.0, nowMs - totalStartMs) / 240.0, 0.0, 1.0);
-                                    drawNoteGlow(nb, baseCol, decayT, 1.0);
+                                    drawNoteGlow(head, nb, baseCol, decayT, 1.0);
                                     continue;
                                 }
 
@@ -1271,7 +1358,10 @@ void AbstractNotationPaintView::paint(QPainter* qp)
                                         activeIdx = i;
                                     }
                                 }
-                                const TieChainEntry& act = chain[activeIdx];
+                                const HighlightClock::TieChainEntry& act = chain[activeIdx];
+                                if (!act.note || !act.note->ldata()) {
+                                    continue;
+                                }
                                 const double segDur = std::max(1.0, act.eMs - act.sMs);
                                 const double prog = std::clamp((nowMs - act.sMs) / segDur, 0.0, 1.0);
                                 const double headDecay = std::clamp(1.0 - std::max(0.0, nowMs - totalStartMs) / 240.0, 0.0, 1.0);
@@ -1282,24 +1372,26 @@ void AbstractNotationPaintView::paint(QPainter* qp)
 
                                 if (activeIdx > 0) {
                                     const mu::engraving::Note* prevTieNote = chain[activeIdx - 1].note;
-                                    const RectF bPrev = prevTieNote->ldata()->bbox().translated(prevTieNote->pagePos());
-                                    const double fadeOut = std::clamp(1.0 - segElapsed / 260.0, 0.0, 1.0);
-                                    drawNoteGlow(bPrev, baseCol, 0.0, 0.55 * fadeOut);
-                                    if (prevTieNote->tieFor()) {
-                                        drawSlurTieCurveGlow(prevTieNote->tieFor(), 1.0, baseCol, bPrev.height(), fadeOut, false);
+                                    if (prevTieNote && prevTieNote->ldata()) {
+                                        const RectF bPrev = prevTieNote->ldata()->bbox().translated(prevTieNote->pagePos());
+                                        const double fadeOut = std::clamp(1.0 - segElapsed / 260.0, 0.0, 1.0);
+                                        drawNoteGlow(prevTieNote, bPrev, baseCol, 0.0, 0.55 * fadeOut);
+                                        if (prevTieNote->tieFor()) {
+                                            drawSlurTieCurveGlow(prevTieNote->tieFor(), 1.0, baseCol, bPrev.height(), fadeOut, false);
+                                        }
                                     }
                                 }
 
                                 const bool hasNext = (activeIdx + 1 < chain.size());
-                                drawNoteGlow(bAct, baseCol, segDecay, hasNext ? (1.0 - 0.35 * prog) : 1.0);
+                                drawNoteGlow(act.note, bAct, baseCol, segDecay, hasNext ? (1.0 - 0.35 * prog) : 1.0);
                                 if (hasNext) {
-                                    const RectF bNext = chain[activeIdx + 1].note->ldata()->bbox().translated(
-                                        chain[activeIdx + 1].note->pagePos());
+                                    const mu::engraving::Note* nextTieNote = chain[activeIdx + 1].note;
                                     drawSlurTieCurveGlow(act.note->tieFor(), prog, baseCol, bAct.height(), 1.0);
                                     const double timeToNext = act.eMs - nowMs;
-                                    if (timeToNext < 120.0) {
+                                    if (timeToNext < 120.0 && nextTieNote && nextTieNote->ldata()) {
+                                        const RectF bNext = nextTieNote->ldata()->bbox().translated(nextTieNote->pagePos());
                                         const double rampIn = std::clamp(1.0 - timeToNext / 120.0, 0.0, 1.0);
-                                        drawNoteGlow(bNext, baseCol, 0.25 * rampIn, 0.55 * rampIn);
+                                        drawNoteGlow(nextTieNote, bNext, baseCol, 0.25 * rampIn, 0.55 * rampIn);
                                     }
                                 }
                             }
@@ -1319,8 +1411,13 @@ void AbstractNotationPaintView::paint(QPainter* qp)
                     if (sEndTick <= sStartTick) {
                         continue;
                     }
-                    const double sStartMs = np->playedTickToSec(std::max(0, sStartTick + utickOffset)) * 1000.0;
-                    const double sEndMs = np->playedTickToSec(std::max(0, sEndTick + utickOffset)) * 1000.0;
+                    const int sStartUtick = tickToNearestPlayedUtick(sStartTick);
+                    const int sEndUtick = tickToNearestPlayedUtick(sEndTick);
+                    if (sEndUtick <= sStartUtick) {
+                        continue;
+                    }
+                    const double sStartMs = np->playedTickToSec(sStartUtick) * 1000.0;
+                    const double sEndMs = np->playedTickToSec(sEndUtick) * 1000.0;
                     if (sEndMs <= sStartMs || nowMs < sStartMs || nowMs > sEndMs + 220.0) {
                         continue;
                     }
@@ -1331,6 +1428,15 @@ void AbstractNotationPaintView::paint(QPainter* qp)
                                          slurProg, (sp->staffIdx() == 0) ? accent : leftColor, spatium, fadeOut);
                 }
                 oqp->restore();
+
+                if (curBand.isValid() && prevDirtyRect.isValid()
+                    && !prevDirtyRect.contains(curBand)) {
+                    const QRectF unionR = prevDirtyRect.united(curBand);
+                    c->lastDirtyRect = curBand;
+                    c->overlay->update(unionR.toAlignedRect());
+                } else {
+                    c->lastDirtyRect = curBand;
+                }
             });
 
         clk->isPrinting = isPrinting;
@@ -1358,8 +1464,8 @@ void AbstractNotationPaintView::paint(QPainter* qp)
                 }
             }
         }
-        clk->accent = accent;
-        clk->leftColor = isDark ? QColor(56, 178, 149) : QColor(42, 157, 143);
+        clk->accent = NotationActionController::rightHandColor(accent);
+        clk->leftColor = NotationActionController::leftHandColor(isDark);
         if (clk->overlay) {
             clk->overlay->setSize(QSizeF(width(), height()));
             clk->overlay->setVisible(true);

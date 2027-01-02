@@ -573,11 +573,24 @@ const UiActionList NotationUiActions::s_actions = {
              TranslatableString("action", "Borrar acordes y funciones"),
              TranslatableString("action", "Eliminar los símbolos de acorde y funciones tonales del pentagrama superior")
              ),
+    UiAction("toggle-score-note-highlight",
+             mu::context::UiCtxProjectOpened,
+             mu::context::CTX_NOTATION_OPENED,
+             TranslatableString("action", "Iluminar notas activas"),
+             TranslatableString("action", "Resaltar en la partitura las notas que suenan durante la reproducción"),
+             Checkable::Yes
+             ),
     UiAction("export-msre-package",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_OPENED,
              TranslatableString("action", "Exportar paquete móvil (.msre)..."),
              TranslatableString("action", "Exportar la partitura como paquete móvil .msre para MuseScoreRE Player")
+             ),
+    UiAction("export-video-pianoroll",
+             mu::context::UiCtxProjectOpened,
+             mu::context::CTX_NOTATION_OPENED,
+             TranslatableString("action", "Exportar vídeo (Partitura + Piano Roll)..."),
+             TranslatableString("action", "Exportar un vídeo MP4 con la partitura sincronizada y el Piano Roll")
              ),
     UiAction("parts",
              mu::context::UiCtxProjectOpened,
@@ -2891,6 +2904,10 @@ void NotationUiActions::init()
     m_controller->includeChordInversionsChanged().onNotify(this, [this]() {
         m_actionCheckedChanged.send({ "toggle-chord-inversions" });
     });
+
+    m_controller->scoreNoteHighlightChanged().onNotify(this, [this]() {
+        m_actionCheckedChanged.send({ "toggle-score-note-highlight" });
+    });
 }
 
 const UiActionList& NotationUiActions::actionsList() const
@@ -2996,6 +3013,10 @@ bool NotationUiActions::actionChecked(const UiAction& act) const
 
     if (act.code == "toggle-chord-inversions") {
         return m_controller->includeChordInversions();
+    }
+
+    if (act.code == "toggle-score-note-highlight") {
+        return NotationActionController::isScoreNoteHighlightEnabled();
     }
 
     auto engravingDebuggingActionsSearch = NotationActionController::engravingDebuggingActions.find(act.code);

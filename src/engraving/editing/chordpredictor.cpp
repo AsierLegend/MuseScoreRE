@@ -69,20 +69,44 @@ struct ChordTemplate {
     double parsimonyPenalty = 0.0;
 };
 
+enum TmplIdx : int {
+    TMPL_MAJ    = 0,  // ""        {0,4,7}     3
+    TMPL_MIN    = 1,  // "m"       {0,3,7}     3
+    TMPL_DIM    = 2,  // "dim"     {0,3,6}     3
+    TMPL_AUG    = 3,  // "aug"     {0,4,8}     3
+    TMPL_SUS2   = 4,  // "sus2"    {0,2,7}     3
+    TMPL_SUS4   = 5,  // "sus4"    {0,5,7}     3
+    TMPL_DOM7   = 6,  // "7"       {0,4,7,10}  4
+    TMPL_MAJ7   = 7,  // "maj7"    {0,4,7,11}  4
+    TMPL_MIN7   = 8,  // "m7"      {0,3,7,10}  4
+    TMPL_M7B5   = 9,  // "m7b5"    {0,3,6,10}  4
+    TMPL_DIM7   = 10, // "dim7"    {0,3,6,9}   4
+    TMPL_MAJ6   = 11, // "6"       {0,4,7,9}   4
+    TMPL_AUG7   = 12, // "+7"      {0,4,8,10}  4
+    TMPL_MMAJ7  = 13, // "m(maj7)" {0,3,7,11}  4
+    TMPL_MIN6   = 14, // "m6"      {0,3,7,9}   4
+    TMPL_7SUS4  = 15, // "7sus4"   {0,5,7,10}  4
+    TMPL_7B5    = 16, // "7b5"     {0,4,6,10}  4
+};
+
 static constexpr ChordTemplate CHORD_TEMPLATES[] = {
-    { u"",     { 0, 4, 7, -1 }, 3, 0.00 }, // Major
-    { u"m",    { 0, 3, 7, -1 }, 3, 0.00 }, // Minor
-    { u"dim",  { 0, 3, 6, -1 }, 3, 0.25 }, // Diminished
-    { u"aug",  { 0, 4, 8, -1 }, 3, 0.35 }, // Augmented
-    { u"sus2", { 0, 2, 7, -1 }, 3, 0.65 }, // Suspended 2nd
-    { u"sus4", { 0, 5, 7, -1 }, 3, 0.50 }, // Suspended 4th
-    { u"7",    { 0, 4, 7, 10 }, 4, 0.16 }, // Dominant 7th
-    { u"maj7", { 0, 4, 7, 11 }, 4, 0.20 }, // Major 7th
-    { u"m7",   { 0, 3, 7, 10 }, 4, 0.18 }, // Minor 7th
-    { u"m7b5", { 0, 3, 6, 10 }, 4, 0.32 }, // Half-diminished 7th
-    { u"dim7", { 0, 3, 6, 9  }, 4, 0.32 }, // Diminished 7th
-    { u"6",    { 0, 4, 7, 9  }, 4, 0.30 }, // Major 6th
-    { u"+7",   { 0, 4, 8, 10 }, 4, 0.34 }, // Augmented dominant 7th (7#5)
+    { u"",        { 0, 4, 7, -1 }, 3, 0.00 }, // TMPL_MAJ
+    { u"m",       { 0, 3, 7, -1 }, 3, 0.00 }, // TMPL_MIN
+    { u"dim",     { 0, 3, 6, -1 }, 3, 0.25 }, // TMPL_DIM
+    { u"aug",     { 0, 4, 8, -1 }, 3, 0.35 }, // TMPL_AUG
+    { u"sus2",    { 0, 2, 7, -1 }, 3, 0.65 }, // TMPL_SUS2
+    { u"sus4",    { 0, 5, 7, -1 }, 3, 0.50 }, // TMPL_SUS4
+    { u"7",       { 0, 4, 7, 10 }, 4, 0.16 }, // TMPL_DOM7
+    { u"maj7",    { 0, 4, 7, 11 }, 4, 0.20 }, // TMPL_MAJ7
+    { u"m7",      { 0, 3, 7, 10 }, 4, 0.18 }, // TMPL_MIN7
+    { u"m7b5",    { 0, 3, 6, 10 }, 4, 0.32 }, // TMPL_M7B5
+    { u"dim7",    { 0, 3, 6, 9  }, 4, 0.32 }, // TMPL_DIM7
+    { u"6",       { 0, 4, 7, 9  }, 4, 0.30 }, // TMPL_MAJ6
+    { u"+7",      { 0, 4, 8, 10 }, 4, 0.34 }, // TMPL_AUG7
+    { u"m(maj7)", { 0, 3, 7, 11 }, 4, 0.38 }, // TMPL_MMAJ7
+    { u"m6",      { 0, 3, 7, 9  }, 4, 0.34 }, // TMPL_MIN6
+    { u"7sus4",   { 0, 5, 7, 10 }, 4, 0.36 }, // TMPL_7SUS4
+    { u"7b5",     { 0, 4, 6, 10 }, 4, 0.40 }, // TMPL_7B5
 };
 
 static constexpr size_t NUM_TEMPLATES = sizeof(CHORD_TEMPLATES) / sizeof(CHORD_TEMPLATES[0]);
@@ -121,7 +145,14 @@ struct HarmonicModelParams {
     int    minSimultaneousPcs       = 3;     // vertical polyphony floor (unless LH arpeggiates >=3 PCs)
     int    maxHoldWindows           = 2;     // bounded continuity decay cap
 
-    // Chord Viterbi transition costs (calibrated NOT to over-smooth mid-bar ragtime!)
+    // Bass & inversion tuning (moved from hardcoded literals)
+    double rootPosMaj6Bonus         = 0.22;  // * avgWeight tie-break for root-pos maj / maj6 / m6
+    double maj6SixthInBassPenalty   = 0.45;  // * avgWeight penalty for C6/A vs Am7
+    double firstInvBassBonusRatio   = 0.72;  // * bassRootBonus credit for 1st inversion
+    double minStableBassShare       = 0.50;  // bass PC share of bassTotalWeight to emit slash chord
+    bool   includeInversions        = false; // default off; UI checkbox & explicit CLI flag control slash chords
+
+    // Chord Viterbi transition costs (scaled consistently by avgScale[wi])
     double changeBaseCost           = 0.55;  // * avgWindowScale; genuine change easily wins
     double qualityChangeCost        = 0.10;  // same root, different quality
     double lineClichePenalty        = 0.45;  // discourage splitting line cliches / chromatic neighbor tones
@@ -133,12 +164,12 @@ struct HarmonicModelParams {
     double toNoChordCost            = 0.25;  // dropping to NO_CHORD (0.0 on rest/boundary)
     double fromNoChordCost          = 0.15;  // entering chord from NO_CHORD
     double holdDecayPerWindow       = 0.35;  // cost added per consecutive low-conf hold
-    int    courtesyRemindMeasures   = 2;     // beat-1 courtesy repeat after N bars
+    int    courtesyRemindMeasures   = 0;     // 0 = never repeat unchanged chords (beat-1 reminder after N bars if > 0)
 };
 
 static constexpr HarmonicModelParams HARMONIC_PARAMS {};
 static constexpr int NO_CHORD_STATE = 0;
-static constexpr int NUM_CHORD_STATES = 1 + 12 * int(NUM_TEMPLATES); // 0 = NO_CHORD, 1..144 = (rootPc, tmplIdx)
+static constexpr int NUM_CHORD_STATES = 1 + 12 * int(NUM_TEMPLATES); // 0 = NO_CHORD, 1..204 = (rootPc, tmplIdx)
 
 static std::filesystem::path chordParamsFilePath()
 {
@@ -183,6 +214,11 @@ static void writeDefaultHarmonicParams(const std::filesystem::path& path, const 
     out << "  \"minEvidenceWeight\": " << p.minEvidenceWeight << ",\n";
     out << "  \"minSimultaneousPcs\": " << p.minSimultaneousPcs << ",\n";
     out << "  \"maxHoldWindows\": " << p.maxHoldWindows << ",\n";
+    out << "  \"rootPosMaj6Bonus\": " << p.rootPosMaj6Bonus << ",\n";
+    out << "  \"maj6SixthInBassPenalty\": " << p.maj6SixthInBassPenalty << ",\n";
+    out << "  \"firstInvBassBonusRatio\": " << p.firstInvBassBonusRatio << ",\n";
+    out << "  \"minStableBassShare\": " << p.minStableBassShare << ",\n";
+    out << "  \"includeInversions\": " << (p.includeInversions ? "true" : "false") << ",\n";
     out << "  \"changeBaseCost\": " << p.changeBaseCost << ",\n";
     out << "  \"qualityChangeCost\": " << p.qualityChangeCost << ",\n";
     out << "  \"lineClichePenalty\": " << p.lineClichePenalty << ",\n";
@@ -246,6 +282,10 @@ static HarmonicModelParams loadOrCreateHarmonicParams()
         }
 
         try {
+            if (key == "includeInversions") {
+                p.includeInversions = (valStr == "true" || valStr == "1");
+                continue;
+            }
             const double dv = std::stod(valStr);
             const int iv = std::stoi(valStr);
             if (key == "shortPassingMaxBeats") { p.shortPassingMaxBeats = dv; }
@@ -271,6 +311,10 @@ static HarmonicModelParams loadOrCreateHarmonicParams()
             else if (key == "minEvidenceWeight") { p.minEvidenceWeight = dv; }
             else if (key == "minSimultaneousPcs") { p.minSimultaneousPcs = iv; }
             else if (key == "maxHoldWindows") { p.maxHoldWindows = iv; }
+            else if (key == "rootPosMaj6Bonus") { p.rootPosMaj6Bonus = dv; }
+            else if (key == "maj6SixthInBassPenalty") { p.maj6SixthInBassPenalty = dv; }
+            else if (key == "firstInvBassBonusRatio") { p.firstInvBassBonusRatio = dv; }
+            else if (key == "minStableBassShare") { p.minStableBassShare = dv; }
             else if (key == "changeBaseCost") { p.changeBaseCost = dv; }
             else if (key == "qualityChangeCost") { p.qualityChangeCost = dv; }
             else if (key == "lineClichePenalty") { p.lineClichePenalty = dv; }
@@ -340,7 +384,9 @@ static int mod12(int x)
     return r < 0 ? r + 12 : r;
 }
 
-static int preferredTpcForPitchClass(int pc, Key key, const std::array<std::array<double, 35>, 12>& tpcWeights)
+static int preferredTpcForPitchClass(int pc, Key key,
+                                     const std::array<std::array<double, 35>, 12>& tpcWeights,
+                                     int chromaticDir = 0)
 {
     static constexpr int FLAT_TPC[12] = {
         Tpc::TPC_C, Tpc::TPC_D_B, Tpc::TPC_D, Tpc::TPC_E_B, Tpc::TPC_E, Tpc::TPC_F,
@@ -357,24 +403,43 @@ static int preferredTpcForPitchClass(int pc, Key key, const std::array<std::arra
 
     const int p = mod12(pc);
     const int k = (key == Key::INVALID) ? 0 : int(key);
+
+    // Prefer actual score TPC evidence across ALL keys (not just C major / A minor),
+    // rejecting double-accidentals so e.g. F# in Bb major (D7) stays F# instead of Gb.
+    int bestTpc = Tpc::TPC_INVALID;
+    double bestW = 0.0;
+    double totalW = 0.0;
+    for (int i = 0; i < 35; ++i) {
+        const int candTpc = i + Tpc::TPC_MIN;
+        if (!tpcIsValid(candTpc)) {
+            continue;
+        }
+        const double w = tpcWeights[p][i];
+        totalW += w;
+        if (w > bestW && std::abs(int(tpc2alter(candTpc))) <= 1) {
+            bestW = w;
+            bestTpc = candTpc;
+        }
+    }
+    if (bestTpc != Tpc::TPC_INVALID && bestW > 0.01 && (totalW <= 0.0 || bestW >= 0.55 * totalW)) {
+        return bestTpc;
+    }
+
+    // Fallback when score TPCs are absent/tied: key signature, then Musihacks APENDICE p.38
+    // chromatic direction rule (ascending -> '#', descending -> 'b').
     if (k < 0) {
         return FLAT_TPC[p];
     }
     if (k > 0) {
         return SHARP_TPC[p];
     }
-
-    // In C major / A minor, prefer the most strongly represented real TPC in the window.
-    int bestTpc = NEUTRAL_TPC[p];
-    double bestW = 0.0;
-    for (int i = 0; i < 35; ++i) {
-        const int candTpc = i + Tpc::TPC_MIN;
-        if (tpcWeights[p][i] > bestW && tpcIsValid(candTpc)) {
-            bestW = tpcWeights[p][i];
-            bestTpc = candTpc;
-        }
+    if (chromaticDir > 0) {
+        return SHARP_TPC[p];
     }
-    return bestTpc;
+    if (chromaticDir < 0) {
+        return FLAT_TPC[p];
+    }
+    return (bestTpc != Tpc::TPC_INVALID) ? bestTpc : NEUTRAL_TPC[p];
 }
 
 static bool containsPitchClass(const ChordTemplate& tmpl, int rootPc, int targetPc)
@@ -420,6 +485,35 @@ static std::vector<AnalysisWindow> buildWindows(Measure* m)
     const Fraction ts = m->timesig();
     const int num = std::max(1, ts.numerator());
     const int den = std::max(1, ts.denominator());
+    const int fullBarTicks = std::max(1, (Constants::DIVISION * 4 * num) / den);
+    const int beatTicks = std::max(1, (Constants::DIVISION * 4) / den);
+
+    // Handle irregular/pickup (anacrusis) measures shorter than a full bar without
+    // over-splitting them across the full meter's {2,2} groups.
+    if (mLen.ticks() < fullBarTicks - 2) {
+        const int approxBeats = (mLen.ticks() + beatTicks / 2) / beatTicks;
+        if (approxBeats <= 2) {
+            AnalysisWindow w;
+            w.measure = m;
+            w.startTick = mStart;
+            w.endTick = mStart + mLen;
+            w.isMeasureStart = true;
+            w.metricStrength = 0.85;
+            out.push_back(w);
+            return out;
+        }
+        const int nSegs = std::max(1, approxBeats);
+        for (int i = 0; i < nSegs; ++i) {
+            AnalysisWindow w;
+            w.measure = m;
+            w.startTick = mStart + (mLen * i) / nSegs;
+            w.endTick = (i + 1 == nSegs) ? (mStart + mLen) : (mStart + (mLen * (i + 1)) / nSegs);
+            w.isMeasureStart = (i == 0);
+            w.metricStrength = (i == 0) ? 1.00 : 0.72;
+            out.push_back(w);
+        }
+        return out;
+    }
 
     // Partition numerator into metric groups (sizes in numerator units).
     std::vector<int> groups;
@@ -532,6 +626,8 @@ struct CandidateScore {
 };
 
 static WindowEvidence extractWindowEvidence(const std::vector<NoteSpan>& spans,
+                                            size_t& scanCursor,
+                                            std::vector<size_t>& activeSpans,
                                             const AnalysisWindow& w,
                                             const Staff* topStaff,
                                             const HarmonicModelParams& p)
@@ -543,13 +639,24 @@ static WindowEvidence extractWindowEvidence(const std::vector<NoteSpan>& spans,
     const int strongCutoff = wStart + std::max(1, wLen / 4);
     ev.key = topStaff ? topStaff->key(w.startTick) : Key::C;
 
-    for (const NoteSpan& sp : spans) {
-        if (sp.startTick >= wEnd) {
-            break;
+    // Monotonic sliding window over spans (sorted by startTick): O(W + S + overlaps) total.
+    size_t writeIdx = 0;
+    for (size_t i = 0; i < activeSpans.size(); ++i) {
+        const size_t idx = activeSpans[i];
+        if (spans[idx].endTick > wStart) {
+            activeSpans[writeIdx++] = idx;
         }
-        if (sp.endTick <= wStart) {
-            continue;
+    }
+    activeSpans.resize(writeIdx);
+    while (scanCursor < spans.size() && spans[scanCursor].startTick < wEnd) {
+        if (spans[scanCursor].endTick > wStart) {
+            activeSpans.push_back(scanCursor);
         }
+        ++scanCursor;
+    }
+
+    for (size_t idx : activeSpans) {
+        const NoteSpan& sp = spans[idx];
         const int overlapTicks = std::min(sp.endTick, wEnd) - std::max(sp.startTick, wStart);
         if (overlapTicks <= 0) {
             continue;
@@ -701,28 +808,44 @@ static CandidateScore scoreWindowCandidate(const WindowEvidence& ev,
         }
     }
 
-    // Soft extension role: upper-register 9th (2), 11th (5), 13th (9) over a clear accompaniment chord,
-    // plus flat-9th (1) on dominant 7th / aug7 chords when root+3rd+7th are present and bass != b9.
+    // Soft extension role per Musihacks APENDICE pp. 51-58:
+    //   - Upper-register 9th (2) on non-dim chords, 13th (9) on non-dim/non-6 chords
+    //   - Natural 11th (5) ONLY on minor/sus chords (avoid-note m9 clash over major/dom 3rd!)
+    //   - #11 (6) on maj/maj7/6/dom7/7b5 (Lydian/altered dominant)
+    //   - b9 (1), #9 (3), b13 (8) on dom7/aug7/7b5 when core root+3rd+7th are present
+    //   - Never soften the bass note itself.
     double softExtWeight = 0.0;
     const bool hasClearAccomp = (lhMatchedCount >= 3 || distinctPresent >= 3);
-    const bool isDomSeventhWithCore = (tmplIdx == 6 || tmplIdx == 12)
+    const bool isDimLike = (tmplIdx == TMPL_DIM || tmplIdx == TMPL_M7B5 || tmplIdx == TMPL_DIM7);
+    const bool isMinorOrSus = (tmplIdx == TMPL_MIN || tmplIdx == TMPL_MIN7 || tmplIdx == TMPL_MMAJ7
+                               || tmplIdx == TMPL_MIN6 || tmplIdx == TMPL_SUS2 || tmplIdx == TMPL_SUS4
+                               || tmplIdx == TMPL_7SUS4);
+    const bool allowsSharp11 = (tmplIdx == TMPL_MAJ || tmplIdx == TMPL_MAJ7 || tmplIdx == TMPL_MAJ6
+                                || tmplIdx == TMPL_DOM7 || tmplIdx == TMPL_7B5);
+    const bool isDomSeventhWithCore = (tmplIdx == TMPL_DOM7 || tmplIdx == TMPL_AUG7 || tmplIdx == TMPL_7B5)
                                       && ev.pcWeight[mod12(rootPc)] > 0.01
                                       && ev.pcWeight[mod12(rootPc + 4)] > 0.01
                                       && ev.pcWeight[mod12(rootPc + 10)] > 0.01;
-    const int strongBassPc = (ev.strongBassPitch != std::numeric_limits<int>::max())
-                             ? mod12(ev.strongBassPitch) : -1;
-    if (hasClearAccomp) {
-        static constexpr int EXT_INTERVALS[3] = { 2, 5, 9 };
+    const int strongBassPitch = ev.strongBassPitch;
+    const int strongBassPc = (strongBassPitch != std::numeric_limits<int>::max())
+                             ? mod12(strongBassPitch) : -1;
+    if (hasClearAccomp && !isDimLike) {
         for (const NoteEvidence& ne : ev.notes) {
+            if (strongBassPitch != std::numeric_limits<int>::max() && ne.midiPitch == strongBassPitch) {
+                continue;
+            }
             const int pc = mod12(ne.midiPitch);
             const int rel = mod12(pc - rootPc);
             if (containsPitchClass(tmpl, rootPc, pc)) {
                 continue;
             }
-            const bool isExtInterval = (rel == EXT_INTERVALS[0] || rel == EXT_INTERVALS[1] || rel == EXT_INTERVALS[2]);
-            const bool isDomFlat9 = isDomSeventhWithCore && rel == 1
-                                    && strongBassPc != mod12(rootPc + 1);
-            if (!isExtInterval && !isDomFlat9) {
+            const bool isNinth = (rel == 2);
+            const bool isThirteenth = (rel == 9 && tmplIdx != TMPL_MAJ6 && tmplIdx != TMPL_MIN6);
+            const bool isNatEleventh = (rel == 5 && isMinorOrSus);
+            const bool isSharp11 = (rel == 6 && allowsSharp11);
+            const bool isDomTension = isDomSeventhWithCore && (rel == 1 || rel == 3 || rel == 8)
+                                      && strongBassPc != mod12(rootPc + rel);
+            if (!isNinth && !isThirteenth && !isNatEleventh && !isSharp11 && !isDomTension) {
                 continue;
             }
             const bool isUpperRegister = (!ne.isBassStaff)
@@ -736,24 +859,48 @@ static CandidateScore scoreWindowCandidate(const WindowEvidence& ev,
     const double nonChord = std::max(0.0, ev.totalWeight - matched);
     const double effectiveNonChord = std::max(0.0, nonChord - softExtWeight);
     double parsimony = tmpl.parsimonyPenalty;
-    if ((tmplIdx == 3 || tmplIdx == 12)
+    if ((tmplIdx == TMPL_AUG || tmplIdx == TMPL_AUG7)
         && hasSimultaneousAugTriad(ev, rootPc)
-        && (tmplIdx == 3 || ev.pcWeight[mod12(rootPc + 10)] > 0.06 * ev.totalWeight)) {
+        && (tmplIdx == TMPL_AUG || ev.pcWeight[mod12(rootPc + 10)] > 0.06 * ev.totalWeight)) {
         parsimony = 0.16;
     }
     double compat = matched - p.nonChordPenalty * effectiveNonChord - p.extPenalty * softExtWeight
                     - parsimony * avgWeight;
 
-    // Soft penalties (no hard cliffs) for sparse 2-note chords or weak/missing 7th.
+    // Soft penalties for sparse chords, missing 3rd, or weak/missing 7th.
     if (distinctPresent <= 1) {
         compat -= 2.0 * p.sparseChordPenalty * avgWeight;
     } else if (distinctPresent == 2) {
         compat -= p.sparseChordPenalty * avgWeight;
+        if (tmpl.count == 4) {
+            // Prevent bare 2-note scale steps (e.g. {D,E} -> E7/D, {F,G} -> G7/F) from
+            // hallucinating 4-note dominant/seventh chords missing both 3rd and 5th.
+            compat -= 1.80 * avgWeight;
+        }
     }
     if (tmpl.count == 4) {
+        const int thirdPc = mod12(rootPc + tmpl.intervals[1]);
+        if (ev.pcWeight[thirdPc] <= 0.01) {
+            // Seventh/dominant chords require their defining 3rd (or 4th for 7sus4);
+            // e.g. {B,D,E} without G# must never become E7/B.
+            compat -= 1.60 * avgWeight;
+        }
         const int extPc = mod12(rootPc + tmpl.intervals[3]);
-        if (ev.pcWeight[extPc] <= p.seventhMinWeightRatio * ev.totalWeight) {
+        // Compare 7th weight against accompaniment/core weight (not inflated busy RH totalWeight)
+        // so rapid 16th-note melodies don't erase a genuine sustained LH 7th (C7 -> C).
+        const double refWeight = std::max(ev.bassTotalWeight, matched * 0.75);
+        if (refWeight > 0.0 && ev.pcWeight[extPc] <= p.seventhMinWeightRatio * refWeight) {
             compat -= p.missingSeventhPenalty * avgWeight;
+        }
+    } else if (tmpl.count == 3 && distinctPresent == 2) {
+        if (tmplIdx == TMPL_SUS2 || tmplIdx == TMPL_SUS4) {
+            // Bare 2-note scale steps ({D,E}, {F,G}) must not hallucinate incomplete sus2/sus4 chords.
+            compat -= 1.60 * avgWeight;
+        } else {
+            const int thirdPc = mod12(rootPc + tmpl.intervals[1]);
+            if (ev.pcWeight[thirdPc] <= 0.01) {
+                compat -= 0.45 * avgWeight;
+            }
         }
     }
 
@@ -769,20 +916,18 @@ static CandidateScore scoreWindowCandidate(const WindowEvidence& ev,
         const int bRel = mod12(bPc - rootPc);
         if (bPc == rootPc) {
             compat += p.bassRootBonus * avgWeight;
-            if (tmplIdx == 0 || tmplIdx == 11) {
-                // Modest tie-break so root-position major / major-6th (e.g. C6 with C in bass)
-                // cleanly beats relative m7 in 1st inversion (Am7/C).
-                compat += 0.22 * avgWeight;
+            if (tmplIdx == TMPL_MAJ || tmplIdx == TMPL_MAJ6 || tmplIdx == TMPL_MIN6) {
+                compat += p.rootPosMaj6Bonus * avgWeight;
             }
             bassCons = 1.0;
         } else if (containsPitchClass(tmpl, rootPc, bPc)) {
-            if (tmplIdx == 11 && bRel == 9) {
-                // C6/A is almost always better analyzed as root-position Am7 (vi7).
-                compat -= 0.45 * avgWeight;
+            if ((tmplIdx == TMPL_MAJ6 && bRel == 9) || (tmplIdx == TMPL_MIN6 && bRel == 9)) {
+                // C6/A -> Am7, Cm6/A -> Am7b5
+                compat -= p.maj6SixthInBassPenalty * avgWeight;
                 bassCons = 0.50;
             } else if (bRel == 3 || bRel == 4) {
                 // Strong credit for 1st-inversion chords (3rd in bass, e.g. D7/F#)
-                compat += (p.bassRootBonus * 0.72) * avgWeight;
+                compat += (p.bassRootBonus * p.firstInvBassBonusRatio) * avgWeight;
                 bassCons = 0.88;
             } else {
                 compat += p.bassChordToneBonus * avgWeight;
@@ -826,21 +971,28 @@ static std::vector<DetectedChord> decodeChordsViterbi(const std::vector<Analysis
     std::vector<bool> windowSilent(W, true);
     std::vector<double> avgScale(W, 1.0);
 
+    size_t scanCursor = 0;
+    std::vector<size_t> activeSpans;
     for (size_t wi = 0; wi < W; ++wi) {
-        evidences[wi] = extractWindowEvidence(spans, windows[wi], topStaff, p);
+        evidences[wi] = extractWindowEvidence(spans, scanCursor, activeSpans, windows[wi], topStaff, p);
     }
 
     // Detect measures whose LH accompaniment outlines a clear >=3-PC arpeggiated chord
     // (so genuine arpeggios like Do, Fa, Rem, Sol7 are preserved even when maxSimultaneousPcs < 3).
+    // Also record measure-level pitch-class and bass weights for cross-window harmonic checks.
     std::vector<bool> measureHasLhArpeggio(W, false);
+    std::vector<std::array<double, 12> > measurePcW(W);
+    std::vector<std::array<double, 12> > measureBassW(W);
     for (size_t wi = 0; wi < W;) {
         Measure* m = windows[wi].measure;
         size_t wEndIdx = wi;
         std::array<double, 12> mBassW {};
+        std::array<double, 12> mAllW {};
         double mBassTotal = 0.0;
         while (wEndIdx < W && windows[wEndIdx].measure == m) {
             for (int pc = 0; pc < 12; ++pc) {
                 mBassW[pc] += evidences[wEndIdx].bassPcWeight[pc];
+                mAllW[pc] += evidences[wEndIdx].pcWeight[pc];
                 mBassTotal += evidences[wEndIdx].bassPcWeight[pc];
             }
             ++wEndIdx;
@@ -877,6 +1029,8 @@ static std::vector<DetectedChord> decodeChordsViterbi(const std::vector<Analysis
         }
         for (size_t j = wi; j < wEndIdx; ++j) {
             measureHasLhArpeggio[j] = isArp;
+            measurePcW[j] = mAllW;
+            measureBassW[j] = mBassW;
         }
         wi = wEndIdx;
     }
@@ -938,6 +1092,54 @@ static std::vector<DetectedChord> decodeChordsViterbi(const std::vector<Analysis
                 if ((ti == 2 || ti == 9)
                     && ev.pcWeight[mod12(rootPc + 6)] <= p.seventhMinWeightRatio * ev.totalWeight) {
                     continue;
+                }
+                // Require complete 3-PC triad for sus2/sus4 (never emit Resus2 on {D,E} or Fasus2 on {F,G}).
+                if ((ti == TMPL_SUS2 || ti == TMPL_SUS4)
+                    && (ev.pcWeight[mod12(rootPc + CHORD_TEMPLATES[ti].intervals[1])] <= 0.01
+                        || ev.pcWeight[mod12(rootPc + CHORD_TEMPLATES[ti].intervals[2])] <= 0.01)) {
+                    continue;
+                }
+                // Plain maj/min triads require their defining 3rd (never invent Re major on {D,E} or Fa on {F,G}).
+                if ((ti == TMPL_MAJ || ti == TMPL_MIN)
+                    && ev.pcWeight[mod12(rootPc + CHORD_TEMPLATES[ti].intervals[1])] <= 0.01) {
+                    continue;
+                }
+                // Guard against incomplete minor triads missing the 5th:
+                //   - When the tritone/b5th (e.g. F natural against Bm in D-F-B-D) appears in the
+                //     same measure (even in beat 1) and the perfect 5th never appears.
+                //   - When the window only has <= 2 distinct PCs and the 5th never appears in the measure
+                //     (e.g. chromatic passing {B, D} over C-D-E-C -> never invent Bm).
+                if (ti == TMPL_MIN && ev.pcWeight[mod12(rootPc + 7)] <= 0.01
+                    && measurePcW[wi][mod12(rootPc + 7)] <= 0.01) {
+                    if (measurePcW[wi][mod12(rootPc + 6)] > 0.01 || ev.distinctPcs <= 2) {
+                        continue;
+                    }
+                }
+                // Guard against incomplete m7 missing its 5th when the measure's bass outlines
+                // the dominant7 a minor 3rd above (e.g. {E,G,D} labeled Em7 over G-D-F-D bass -> G7).
+                if (ti == TMPL_MIN7
+                    && measurePcW[wi][mod12(rootPc + 7)] <= 0.01
+                    && measureBassW[wi][mod12(rootPc + 3)] > 0.01
+                    && measurePcW[wi][mod12(rootPc + 1)] > 0.01) {
+                    continue;
+                }
+                // Seventh/dominant/6th chords require their defining 3rd (or 4th for 7sus4) and >= 3 PCs,
+                // EXCEPT a clear bass-outlined dom7 shell (root + 5th + b7 in the measure, e.g. G-D-F -> G7).
+                if (CHORD_TEMPLATES[ti].count == 4) {
+                    const ChordTemplate& t4 = CHORD_TEMPLATES[ti];
+                    int cnt4 = 0;
+                    for (int k = 0; k < 4; ++k) {
+                        if (ev.pcWeight[mod12(rootPc + t4.intervals[k])] > 0.01) {
+                            ++cnt4;
+                        }
+                    }
+                    const bool isDomShellInMeasure = (ti == TMPL_DOM7)
+                                                     && measureBassW[wi][rootPc] > 0.01
+                                                     && measureBassW[wi][mod12(rootPc + 7)] > 0.01
+                                                     && measureBassW[wi][mod12(rootPc + 10)] > 0.01;
+                    if (!isDomShellInMeasure && (cnt4 < 3 || ev.pcWeight[mod12(rootPc + t4.intervals[1])] <= 0.01)) {
+                        continue;
+                    }
                 }
                 CandidateScore cs = scoreWindowCandidate(ev, rootPc, int(ti), p);
                 candScores[wi][cs.state] = cs;
@@ -1041,8 +1243,9 @@ static std::vector<DetectedChord> decodeChordsViterbi(const std::vector<Analysis
                 if (holdCount[wi - 1][prevSt] < p.maxHoldWindows
                     && std::find(activeStates[wi].begin(), activeStates[wi].end(), prevSt) == activeStates[wi].end()) {
                     activeStates[wi].push_back(prevSt);
+                    candScores[wi][prevSt] = candScores[wi - 1][prevSt];
                     emitCost[wi * NUM_CHORD_STATES + prevSt] = emitCost[wi * NUM_CHORD_STATES + NO_CHORD_STATE]
-                                                               + p.holdDecayPerWindow * double(holdCount[wi - 1][prevSt] + 1);
+                                                               + p.holdDecayPerWindow * double(holdCount[wi - 1][prevSt] + 1) * avgScale[wi];
                 }
             }
         }
@@ -1068,26 +1271,28 @@ static std::vector<DetectedChord> decodeChordsViterbi(const std::vector<Analysis
 
                 double trans = 0.0;
                 int nextHold = 0;
+                const double scale = avgScale[wi];
+                const double scaledMetricCost = metricCost * scale;
                 if (prevSt == st) {
                     trans = 0.0;
                     if (st != NO_CHORD_STATE && isLowConf) {
                         if (boundary || holdCount[wi - 1][prevSt] >= p.maxHoldWindows) {
-                            trans = 10.0; // Force drop to NO_CHORD past cap or section boundary.
+                            trans = 10.0 * scale; // Force drop to NO_CHORD past cap or section boundary.
                         } else {
                             nextHold = holdCount[wi - 1][prevSt] + 1;
-                            trans = p.holdDecayPerWindow * double(nextHold);
+                            trans = p.holdDecayPerWindow * double(nextHold) * scale;
                         }
                     }
                 } else if (st == NO_CHORD_STATE) {
-                    trans = (boundary || windowSilent[wi]) ? 0.0 : p.toNoChordCost;
+                    trans = (boundary || windowSilent[wi]) ? 0.0 : (p.toNoChordCost * scale);
                 } else if (prevSt == NO_CHORD_STATE) {
-                    trans = boundary ? 0.0 : p.fromNoChordCost;
+                    trans = boundary ? 0.0 : (p.fromNoChordCost * scale);
                 } else {
                     const int prevRoot = (prevSt - 1) / int(NUM_TEMPLATES);
                     const int prevTmpl = (prevSt - 1) % int(NUM_TEMPLATES);
                     const int curTmpl = (st - 1) % int(NUM_TEMPLATES);
                     if (prevRoot == rootPc) {
-                        trans = p.qualityChangeCost + 0.5 * metricCost;
+                        trans = p.qualityChangeCost * scale + 0.5 * scaledMetricCost;
                         // Chromatic neighbor / line cliche suppression: when the bass stays identical
                         // and the chord merely changes to an aug/sus color alteration over the same root.
                         const int prevBass = candScores[wi - 1][prevSt].effectiveBassPitch;
@@ -1095,24 +1300,24 @@ static std::vector<DetectedChord> decodeChordsViterbi(const std::vector<Analysis
                             && curBass != std::numeric_limits<int>::max()
                             && prevBass == curBass
                             && prevTmpl != curTmpl
-                            && (curTmpl == 3 || curTmpl == 4 || curTmpl == 5)) {
-                            trans += p.lineClichePenalty;
+                            && (curTmpl == TMPL_AUG || curTmpl == TMPL_SUS2 || curTmpl == TMPL_SUS4)) {
+                            trans += p.lineClichePenalty * scale;
                         }
                     } else {
-                        trans = p.changeBaseCost * avgScale[wi] + metricCost;
+                        trans = p.changeBaseCost * scale + scaledMetricCost;
                         const int rootDist = mod12(prevRoot - rootPc);
                         if (rootDist == 7) {
                             // Mild circle-of-fifths pull (e.g. V->I, ii->V) without overriding other styles.
-                            trans = std::max(0.0, trans - p.fifthRelationBonus);
+                            trans = std::max(0.0, trans - p.fifthRelationBonus * scale);
                         }
                         const int prevBass = candScores[wi - 1][prevSt].effectiveBassPitch;
                         if (curBass != std::numeric_limits<int>::max()
                             && prevBass != std::numeric_limits<int>::max()) {
                             const int bDist = std::abs(curBass - prevBass);
                             if (bDist >= 3 && bDist <= 7) {
-                                trans += p.bassModerateCost;
+                                trans += p.bassModerateCost * scale;
                             } else if (bDist > 7) {
-                                trans += p.bassLeapCost;
+                                trans += p.bassLeapCost * scale;
                             }
                         }
                     }
@@ -1197,10 +1402,12 @@ static std::vector<DetectedChord> decodeChordsViterbi(const std::vector<Analysis
 
         // Inversion bass derived cleanly from rootTpc using circle-of-fifths offsets
         // (e.g. Bbdim7 + min3rd -> Db instead of C#, D7 + maj3rd -> F#).
+        // Only emit a slash bass when the bass PC is stable (holds >= minStableBassShare of bass weight).
         dc.bassTpc = Tpc::TPC_INVALID;
         if (ev.strongBassPitch != std::numeric_limits<int>::max() && ev.strongBassTpc != Tpc::TPC_INVALID) {
             const int bPc = mod12(ev.strongBassPitch);
-            if (bPc != rootPc && containsPitchClass(tmpl, rootPc, bPc)) {
+            const double bassShare = (ev.bassTotalWeight > 0.0) ? (ev.bassPcWeight[bPc] / ev.bassTotalWeight) : 0.0;
+            if (bPc != rootPc && containsPitchClass(tmpl, rootPc, bPc) && bassShare >= p.minStableBassShare) {
                 const int bRel = mod12(bPc - rootPc);
                 int derivedTpc = Tpc::TPC_INVALID;
                 if (tpcIsValid(dc.rootTpc)) {
@@ -1212,8 +1419,8 @@ static std::vector<DetectedChord> decodeChordsViterbi(const std::vector<Analysis
                     case 6: derivedTpc = dc.rootTpc - 6; break;                          // dim 5th
                     case 7: derivedTpc = dc.rootTpc + 1; break;                          // perf 5th
                     case 8: derivedTpc = dc.rootTpc + 8; break;                          // aug 5th
-                    case 9: derivedTpc = (tmplIdx == 10) ? (dc.rootTpc - 9)              // dim7
-                                                         : (dc.rootTpc + 3); break;      // maj 6th
+                    case 9: derivedTpc = (tmplIdx == TMPL_DIM7) ? (dc.rootTpc - 9)       // dim7
+                                                                : (dc.rootTpc + 3); break; // maj 6th / m6
                     case 10: derivedTpc = dc.rootTpc - 2; break;                         // min 7th
                     case 11: derivedTpc = dc.rootTpc + 5; break;                         // maj 7th
                     default: break;
@@ -1244,8 +1451,8 @@ static std::vector<DetectedChord> decodeChordsViterbi(const std::vector<Analysis
         case 6: derived = rootTpc - 6; break;                          // dim 5th
         case 7: derived = rootTpc + 1; break;                          // perf 5th
         case 8: derived = rootTpc + 8; break;                          // aug 5th
-        case 9: derived = (tmplIdx == 10) ? (rootTpc - 9)              // dim7
-                                          : (rootTpc + 3); break;      // maj 6th
+        case 9: derived = (tmplIdx == TMPL_DIM7) ? (rootTpc - 9)             // dim7
+                                                 : (rootTpc + 3); break;     // maj 6th / m6
         case 10: derived = rootTpc - 2; break;                         // min 7th
         case 11: derived = rootTpc + 5; break;                         // maj 7th
         default: break;
@@ -1255,15 +1462,19 @@ static std::vector<DetectedChord> decodeChordsViterbi(const std::vector<Analysis
     };
 
     // 5a. Symmetrical dim7 enharmonic root disambiguation by upward semitone resolution
-    //     (e.g. Bbdim7/Db -> Dm/A becomes C#dim7 -> Dm/A, vii°7/ii -> ii6/4).
+    //     (APENDICE pp.44-49: e.g. Bbdim7/Db -> Dm/A becomes C#dim7 -> Dm/A).
+    //     Strictly stops at section boundaries / repeats so Section A never respells into Section B.
     for (size_t wi = 0; wi < W; ++wi) {
         DetectedChord& dc = out[wi];
-        if (!dc.valid || dc.templateIdx != 10) {
+        if (!dc.valid || dc.templateIdx != TMPL_DIM7) {
             continue;
         }
-        // Find next valid chord with a distinct root/template.
+        // Find next valid chord with a distinct root/template within the same section.
         const DetectedChord* nextDc = nullptr;
         for (size_t j = wi + 1; j < W; ++j) {
+            if (windows[j].hasSectionBoundary) {
+                break;
+            }
             if (!out[j].valid) {
                 continue;
             }
@@ -1291,7 +1502,7 @@ static std::vector<DetectedChord> decodeChordsViterbi(const std::vector<Analysis
             && std::abs(int(tpc2alter(ascM2Tpc))) <= 1) {
             newRootTpc = ascM2Tpc;
         } else {
-            newRootTpc = preferredTpcForPitchClass(newRootPc, evidences[wi].key, evidences[wi].tpcWeights);
+            newRootTpc = preferredTpcForPitchClass(newRootPc, evidences[wi].key, evidences[wi].tpcWeights, +1);
         }
 
         dc.rootPc = newRootPc;
@@ -1302,71 +1513,13 @@ static std::vector<DetectedChord> decodeChordsViterbi(const std::vector<Analysis
             const int bRel = mod12(oldBassPc - newRootPc);
             const int dt = deriveBassTpcFromRoot(newRootTpc, bRel, dc.templateIdx);
             dc.bassTpc = tpcIsValid(dt) ? dt
-                                        : preferredTpcForPitchClass(oldBassPc, evidences[wi].key, evidences[wi].tpcWeights);
-        }
-    }
-
-    // 5a2. Symmetrical aug (t == 3) enharmonic root disambiguation in the active key
-    //      (e.g. B+ -> G+ / V+ in C major; C+ -> F in C major -> I+).
-    for (size_t wi = 0; wi < W; ++wi) {
-        DetectedChord& dc = out[wi];
-        if (!dc.valid || dc.templateIdx != 3) {
-            continue;
-        }
-        const int wk = (evidences[wi].key == Key::INVALID) ? 0 : int(evidences[wi].key);
-        const int majT = mod12(wk * 7);
-        const int minT = mod12(majT + 9);
-        const int oldBassPc = tpcIsValid(dc.bassTpc) ? mod12(tpc2pitch(dc.bassTpc)) : dc.rootPc;
-
-        const DetectedChord* nextDc = nullptr;
-        for (size_t j = wi + 1; j < W; ++j) {
-            if (!out[j].valid) {
-                continue;
-            }
-            if (out[j].rootPc != dc.rootPc || out[j].templateIdx != dc.templateIdx) {
-                nextDc = &out[j];
-                break;
-            }
-        }
-
-        const int cands[3] = { dc.rootPc, mod12(dc.rootPc + 4), mod12(dc.rootPc + 8) };
-        int bestRoot = dc.rootPc;
-        int bestPrio = -1;
-        for (int candR : cands) {
-            const int relMaj = mod12(candR - majT);
-            const int relMin = mod12(candR - minT);
-            int prio = 0;
-            if (relMaj == 7 || relMin == 7) {
-                prio = 4; // V+ (highest priority)
-            } else if (relMaj == 0 && nextDc && mod12(nextDc->rootPc - candR) == 5) {
-                prio = 3; // I+ resolving to IV
-            } else if (relMaj == 5 || relMin == 3) {
-                prio = 2; // IV+ or harmonic minor bIII+
-            } else if (candR == dc.rootPc && candR == oldBassPc) {
-                prio = 1; // keep existing root if it matches bass
-            }
-            if (prio > bestPrio) {
-                bestPrio = prio;
-                bestRoot = candR;
-            }
-        }
-
-        if (bestRoot != dc.rootPc) {
-            const int newRootTpc = preferredTpcForPitchClass(bestRoot, evidences[wi].key, evidences[wi].tpcWeights);
-            dc.rootPc = bestRoot;
-            dc.rootTpc = newRootTpc;
-            if (oldBassPc == bestRoot) {
-                dc.bassTpc = Tpc::TPC_INVALID;
-            } else {
-                const int bRel = mod12(oldBassPc - bestRoot);
-                const int dt = deriveBassTpcFromRoot(newRootTpc, bRel, dc.templateIdx);
-                dc.bassTpc = tpcIsValid(dt) ? dt
-                                            : preferredTpcForPitchClass(oldBassPc, evidences[wi].key, evidences[wi].tpcWeights);
-            }
+                                        : preferredTpcForPitchClass(oldBassPc, evidences[wi].key, evidences[wi].tpcWeights, +1);
         }
     }
 
     // 5b. Chromatic passing bass attenuation on weak-beat windows.
+    //     Keep real 1st inversions (bRel 3/4) and descending/ascending chromatic bass line cliches
+    //     where the upper triad holds steady (APENDICE p.39).
     for (size_t wi = 1; wi + 1 < W; ++wi) {
         DetectedChord& dc = out[wi];
         const DetectedChord& prev = out[wi - 1];
@@ -1386,8 +1539,264 @@ static std::vector<DetectedChord> decodeChordsViterbi(const std::vector<Analysis
             continue;
         }
         const int bRel = mod12(curB - dc.rootPc);
-        if ((bRel != 3 && bRel != 4) || dc.rootPc == prev.rootPc) {
+        const bool isLineCliche = (dc.rootPc == prev.rootPc && (prev.rootPc == next.rootPc || bRel == 3 || bRel == 4 || bRel == 10 || bRel == 11));
+        if ((bRel != 3 && bRel != 4) && !isLineCliche) {
             dc.bassTpc = Tpc::TPC_INVALID;
+        }
+    }
+
+    // 5c. Arpeggio / ambiguous-dyad absorption within the same measure:
+    //     When beat 1 only contains an incomplete dyad (e.g. {E, G} labeled Em missing B)
+    //     and every sounded PC in beat 1 belongs to beat 2's full chord (e.g. C = {C, E, G}),
+    //     unify beat 1 into beat 2's chord (e.g. E-G | C-E -> C/E -> C).
+    for (size_t wi = 0; wi + 1 < W; ++wi) {
+        DetectedChord& curDc = out[wi];
+        const DetectedChord& next = out[wi + 1];
+        if (!curDc.valid || !next.valid || curDc.rootPc == next.rootPc) {
+            continue;
+        }
+        if (windows[wi].measure != windows[wi + 1].measure) {
+            continue;
+        }
+        const WindowEvidence& ev = evidences[wi];
+        int curDistinct = 0;
+        bool curComplete = true;
+        const ChordTemplate& curTmpl = CHORD_TEMPLATES[curDc.templateIdx];
+        for (int k = 0; k < curTmpl.count; ++k) {
+            if (ev.pcWeight[mod12(curDc.rootPc + curTmpl.intervals[k])] <= 0.01) {
+                curComplete = false;
+                break;
+            }
+        }
+        if (curComplete) {
+            continue;
+        }
+        const ChordTemplate& nextTmpl = CHORD_TEMPLATES[next.templateIdx];
+        bool allInNext = true;
+        for (int pc = 0; pc < 12; ++pc) {
+            if (ev.pcWeight[pc] > 0.01) {
+                ++curDistinct;
+                if (!containsPitchClass(nextTmpl, next.rootPc, pc)) {
+                    allInNext = false;
+                    break;
+                }
+            }
+        }
+        if (curDistinct >= 1 && curDistinct <= 2 && allInNext) {
+            curDc.rootPc = next.rootPc;
+            curDc.rootTpc = next.rootTpc;
+            curDc.templateIdx = next.templateIdx;
+            // Recompute stable slash bass for the absorbed chord if applicable.
+            curDc.bassTpc = Tpc::TPC_INVALID;
+            if (ev.strongBassPitch != std::numeric_limits<int>::max() && ev.strongBassTpc != Tpc::TPC_INVALID) {
+                const int bPc = mod12(ev.strongBassPitch);
+                const double bassShare = (ev.bassTotalWeight > 0.0) ? (ev.bassPcWeight[bPc] / ev.bassTotalWeight) : 0.0;
+                if (bPc != curDc.rootPc && containsPitchClass(nextTmpl, curDc.rootPc, bPc) && bassShare >= p.minStableBassShare) {
+                    const int dt = deriveBassTpcFromRoot(curDc.rootTpc, mod12(bPc - curDc.rootPc), curDc.templateIdx);
+                    curDc.bassTpc = tpcIsValid(dt) ? dt : ev.strongBassTpc;
+                }
+            }
+        } else if (curDc.templateIdx == TMPL_MIN
+                   && ev.pcWeight[mod12(curDc.rootPc + 7)] <= 0.01
+                   && next.rootPc == mod12(curDc.rootPc + 3)
+                   && next.templateIdx == TMPL_MAJ
+                   && ev.strongBassPitch != std::numeric_limits<int>::max()
+                   && mod12(ev.strongBassPitch) == next.rootPc) {
+            // e.g. beat 1 {C, A} with C in bass (incomplete Am missing E) -> beat 2 C major: absorb into C.
+            curDc.rootPc = next.rootPc;
+            curDc.rootTpc = next.rootTpc;
+            curDc.templateIdx = next.templateIdx;
+            curDc.bassTpc = Tpc::TPC_INVALID;
+        }
+    }
+
+    // 5c-bis. Backward ambiguous-dyad absorption within the same measure:
+    //     When beat 2 only contains an incomplete dyad missing its 5th (e.g. {G, E} labeled Em missing B)
+    //     and every sounded PC in beat 2 belongs to beat 1's chord (e.g. C / C6), unify into beat 1.
+    for (size_t wi = 1; wi < W; ++wi) {
+        DetectedChord& curDc = out[wi];
+        const DetectedChord& prev = out[wi - 1];
+        if (!curDc.valid || !prev.valid || curDc.rootPc == prev.rootPc) {
+            continue;
+        }
+        if (windows[wi].measure != windows[wi - 1].measure) {
+            continue;
+        }
+        const WindowEvidence& ev = evidences[wi];
+        const ChordTemplate& curTmpl = CHORD_TEMPLATES[curDc.templateIdx];
+        bool curComplete = true;
+        for (int k = 0; k < curTmpl.count; ++k) {
+            if (ev.pcWeight[mod12(curDc.rootPc + curTmpl.intervals[k])] <= 0.01) {
+                curComplete = false;
+                break;
+            }
+        }
+        if (curComplete) {
+            continue;
+        }
+        int curDistinct = 0;
+        const ChordTemplate& prevTmpl = CHORD_TEMPLATES[prev.templateIdx];
+        bool allInPrev = true;
+        for (int pc = 0; pc < 12; ++pc) {
+            if (ev.pcWeight[pc] > 0.01) {
+                ++curDistinct;
+                if (!containsPitchClass(prevTmpl, prev.rootPc, pc)) {
+                    allInPrev = false;
+                    break;
+                }
+            }
+        }
+        if (curDistinct >= 1 && curDistinct <= 2 && allInPrev) {
+            curDc.rootPc = prev.rootPc;
+            curDc.rootTpc = prev.rootTpc;
+            curDc.templateIdx = prev.templateIdx;
+            curDc.bassTpc = Tpc::TPC_INVALID;
+        }
+    }
+
+    // 5c-ter. Incomplete minor triad missing 5th directly adjacent to a chord whose root is
+    //     the minor 3rd/b6th below (e.g. {E, G} labeled Em next to C major, or {B, D} missing F#).
+    for (size_t wi = 0; wi < W; ++wi) {
+        DetectedChord& curDc = out[wi];
+        if (!curDc.valid || curDc.templateIdx != TMPL_MIN) {
+            continue;
+        }
+        const WindowEvidence& ev = evidences[wi];
+        if (ev.pcWeight[mod12(curDc.rootPc + 7)] > 0.01) {
+            continue;
+        }
+        // Check if beat-1 incomplete minor triad (e.g. {C, A} labeled Am) has the following
+        // relative-major root (C) in the bass on beat 1 -> absorb into C (C-A-G-E -> C).
+        if (wi + 1 < W && windows[wi].measure == windows[wi + 1].measure
+            && out[wi + 1].valid && out[wi + 1].rootPc == mod12(curDc.rootPc + 3)
+            && (out[wi + 1].templateIdx == TMPL_MAJ || out[wi + 1].templateIdx == TMPL_MAJ6
+                || out[wi + 1].templateIdx == TMPL_DOM7 || out[wi + 1].templateIdx == TMPL_MAJ7)
+            && ev.distinctPcs <= 2 && ev.bassPcWeight[out[wi + 1].rootPc] > 0.01) {
+            curDc.rootPc = out[wi + 1].rootPc;
+            curDc.rootTpc = out[wi + 1].rootTpc;
+            curDc.templateIdx = out[wi + 1].templateIdx;
+            curDc.bassTpc = Tpc::TPC_INVALID;
+            continue;
+        }
+        // Check if neighboring chord in same/adjacent bar is the relative major (rootPc - 3)
+        // and covers our tones, or if the b5th sounded in the previous window (same measure).
+        const int relMajRoot = mod12(curDc.rootPc + 8); // e.g. Em (4) -> C (0)
+        auto matchesRelMaj = [&](size_t j) {
+            return out[j].valid && !windows[std::max(wi, j)].hasSectionBoundary
+                   && out[j].rootPc == relMajRoot
+                   && (out[j].templateIdx == TMPL_MAJ || out[j].templateIdx == TMPL_MAJ6
+                       || out[j].templateIdx == TMPL_DOM7 || out[j].templateIdx == TMPL_MAJ7);
+        };
+        const bool neighborHasC = (wi > 0 && matchesRelMaj(wi - 1)) || (wi + 1 < W && matchesRelMaj(wi + 1));
+        if (neighborHasC && ev.pcWeight[mod12(curDc.rootPc + 7)] <= 0.01) {
+            const size_t src = (wi > 0 && matchesRelMaj(wi - 1)) ? (wi - 1) : (wi + 1);
+            curDc.rootPc = out[src].rootPc;
+            curDc.rootTpc = out[src].rootTpc;
+            curDc.templateIdx = out[src].templateIdx;
+            curDc.bassTpc = Tpc::TPC_INVALID;
+        }
+    }
+
+    // 5d. Same-root 7th persistence (blues / ragtime ostinato smoothing):
+    //     In a contiguous run of same-root chords (e.g. F -> F7 -> F -> F7 -> F, or C -> C7 -> C)
+    //     with no contradicting major-7th / third, sustain the dominant7 / minor7 quality so the
+    //     label doesn't flicker every time the melody leaves the 7th for a beat.
+    //     Also smooth brief passing-bass maj7 / weak 6th flickers back into plain major.
+    auto sameBarDist = [&](size_t a, size_t b) -> int {
+        int bars = 0;
+        const Measure* prevM = windows[a].measure;
+        for (size_t k = a + 1; k <= b; ++k) {
+            if (windows[k].measure != prevM) {
+                ++bars;
+                prevM = windows[k].measure;
+            }
+        }
+        return bars;
+    };
+    for (size_t wi = 0; wi < W;) {
+        if (!out[wi].valid) {
+            ++wi;
+            continue;
+        }
+        const int runRoot = out[wi].rootPc;
+        const bool runIsMajFamily = (out[wi].templateIdx == TMPL_MAJ || out[wi].templateIdx == TMPL_DOM7);
+        const bool runIsMinFamily = (out[wi].templateIdx == TMPL_MIN || out[wi].templateIdx == TMPL_MIN7);
+        if (!runIsMajFamily && !runIsMinFamily) {
+            ++wi;
+            continue;
+        }
+        const int target7Tmpl = runIsMajFamily ? TMPL_DOM7 : TMPL_MIN7;
+        const int plainTmpl = runIsMajFamily ? TMPL_MAJ : TMPL_MIN;
+        const int maj7Pc = mod12(runRoot + 11);
+
+        std::vector<size_t> runIdx;
+        std::vector<size_t> sevIdx;
+        bool hasConflict = false;
+        size_t j = wi;
+        int silentGap = 0;
+        while (j < W) {
+            if (j > wi && windows[j].hasSectionBoundary) {
+                break;
+            }
+            if (!out[j].valid) {
+                if (++silentGap > 1) {
+                    break;
+                }
+                ++j;
+                continue;
+            }
+            silentGap = 0;
+            if (out[j].rootPc != runRoot || (out[j].templateIdx != plainTmpl && out[j].templateIdx != target7Tmpl)) {
+                break;
+            }
+            if (evidences[j].totalWeight > 0.01 && evidences[j].pcWeight[maj7Pc] > 0.12 * evidences[j].totalWeight) {
+                hasConflict = true;
+            }
+            runIdx.push_back(j);
+            if (out[j].templateIdx == target7Tmpl) {
+                sevIdx.push_back(j);
+            }
+            ++j;
+        }
+        if (!hasConflict && !sevIdx.empty() && runIdx.size() >= 2) {
+            for (size_t idx : runIdx) {
+                if (out[idx].templateIdx != plainTmpl) {
+                    continue;
+                }
+                bool near7 = false;
+                for (size_t sIdx : sevIdx) {
+                    const size_t lo = std::min(idx, sIdx);
+                    const size_t hi = std::max(idx, sIdx);
+                    if (sameBarDist(lo, hi) <= 4) {
+                        near7 = true;
+                        break;
+                    }
+                }
+                if (near7) {
+                    out[idx].templateIdx = target7Tmpl;
+                }
+            }
+        }
+        wi = (j > wi) ? j : (wi + 1);
+    }
+
+    // 5d-bis. Brief passing-tone maj7 / weak-6th smoothing inside a plain major chord bar.
+    for (size_t wi = 0; wi < W; ++wi) {
+        DetectedChord& curDc = out[wi];
+        if (!curDc.valid) {
+            continue;
+        }
+        if (curDc.templateIdx == TMPL_MAJ7 || curDc.templateIdx == TMPL_MAJ6) {
+            const int extPc = mod12(curDc.rootPc + (curDc.templateIdx == TMPL_MAJ7 ? 11 : 9));
+            const WindowEvidence& ev = evidences[wi];
+            const bool weakExt = (ev.totalWeight > 0.01 && ev.pcWeight[extPc] < 0.25 * ev.totalWeight);
+            const bool prevSameMaj = (wi > 0 && out[wi - 1].valid && !windows[wi].hasSectionBoundary
+                                      && out[wi - 1].rootPc == curDc.rootPc && out[wi - 1].templateIdx == TMPL_MAJ);
+            const bool nextSameMaj = (wi + 1 < W && out[wi + 1].valid && !windows[wi + 1].hasSectionBoundary
+                                      && out[wi + 1].rootPc == curDc.rootPc && out[wi + 1].templateIdx == TMPL_MAJ);
+            if (weakExt && (prevSameMaj || nextSameMaj)) {
+                curDc.templateIdx = TMPL_MAJ;
+            }
         }
     }
 
@@ -1403,7 +1812,7 @@ static std::vector<NoteSpan> collectNoteSpans(const Score* score, int rangeStart
 
     const staff_idx_t nStaves = score->nstaves();
     const bool hasMultipleStaves = nStaves > 1;
-    const int lookbackTick = std::max(0, rangeStartTick - Constants::DIVISION * 8);
+    const int lookbackTick = std::max(0, rangeStartTick - Constants::DIVISION * 16);
 
     std::map<std::pair<track_idx_t, int>, size_t> activeTies;
 
@@ -1443,7 +1852,7 @@ static std::vector<NoteSpan> collectNoteSpans(const Score* score, int rangeStart
                     continue;
                 }
                 const int pitch = note->pitch();
-                const int tpc = note->tpc();
+                const int tpc = note->tpc1();
                 if (!tpcIsValid(tpc) || pitch < 0) {
                     continue;
                 }
@@ -1512,27 +1921,35 @@ struct LocalKey {
 
 static bool isMajNoDom7Tmpl(int t)
 {
-    return t == 0 || t == 3 || t == 4 || t == 5 || t == 7 || t == 11;
+    return t == TMPL_MAJ || t == TMPL_AUG || t == TMPL_SUS2 || t == TMPL_SUS4
+           || t == TMPL_MAJ7 || t == TMPL_MAJ6;
 }
 
 static bool isDomTmpl(int t)
 {
-    return t == 0 || t == 3 || t == 5 || t == 6 || t == 12;
+    // Strictly dominant-7th qualities (plain triads I/IV/V are handled by isDomTriadOrSeventh).
+    return t == TMPL_DOM7 || t == TMPL_AUG7 || t == TMPL_7B5 || t == TMPL_7SUS4;
+}
+
+static bool isDomTriadOrSeventh(int t)
+{
+    return t == TMPL_MAJ || t == TMPL_AUG || t == TMPL_SUS4 || isDomTmpl(t);
 }
 
 static bool isMinTmpl(int t)
 {
-    return t == 1 || t == 8;
+    return t == TMPL_MIN || t == TMPL_MIN7 || t == TMPL_MMAJ7 || t == TMPL_MIN6;
 }
 
 static bool isDimTmpl(int t)
 {
-    return t == 2 || t == 9 || t == 10;
+    return t == TMPL_DIM || t == TMPL_M7B5 || t == TMPL_DIM7;
 }
 
 static bool isTriadTmpl(int t)
 {
-    return t >= 0 && t <= 5;
+    // Pure triads that take 6 / 6/4 figured-bass inversions (NOT sus2/sus4 which keep explicit sus labels).
+    return t == TMPL_MAJ || t == TMPL_MIN || t == TMPL_DIM || t == TMPL_AUG;
 }
 
 static int bassIntervalFromRoot(const EmittedChord& dc)
@@ -1554,41 +1971,44 @@ static int effectiveBassPc(const EmittedChord& dc)
 static String romanSuffix(int t, bool useDegForDim)
 {
     switch (t) {
-    case 0: return u"";        // major
-    case 1: return u"";        // minor
-    case 2: return useDegForDim ? u"\u00B0" : u"\u266D5"; // ° or ♭5
-    case 3: return u"+";       // aug
-    case 4: return u"sus2";    // sus2
-    case 5: return u"sus4";    // sus4
-    case 6: return u"7";       // dom7
-    case 7: return u"maj7";    // maj7
-    case 8: return u"7";       // m7
-    case 9: return u"\u00F8";  // ø (half-diminished)
-    case 10: return u"\u00B07"; // °7 (diminished 7th)
-    case 11: return u"6";      // maj6
-    case 12: return u"+7";     // aug7 (7#5)
-    default: return u"";
+    case TMPL_MAJ:   return u"";
+    case TMPL_MIN:   return u"";
+    case TMPL_DIM:   return useDegForDim ? u"\u00B0" : u"\u266D5"; // ° or ♭5
+    case TMPL_AUG:   return u"+";
+    case TMPL_SUS2:  return u"sus2";
+    case TMPL_SUS4:  return u"sus4";
+    case TMPL_DOM7:  return u"7";
+    case TMPL_MAJ7:  return u"maj7";
+    case TMPL_MIN7:  return u"7";
+    case TMPL_M7B5:  return u"\u00F8";  // ø (half-diminished)
+    case TMPL_DIM7:  return u"\u00B07"; // °7 (diminished 7th)
+    case TMPL_MAJ6:  return u"(6)";     // disambiguates maj6 from 1st-inversion triad I6
+    case TMPL_AUG7:  return u"+7";
+    case TMPL_MMAJ7: return u"(maj7)";
+    case TMPL_MIN6:  return u"(6)";     // disambiguates m6 from 1st-inversion triad i6
+    case TMPL_7SUS4: return u"7sus4";
+    case TMPL_7B5:   return u"7\u266D5";
+    default:         return u"";
     }
 }
 
 /// Formats `[acc][Numeral][quality(+,ø,°,maj)][figure][/target]` per figured-bass rules.
+/// Reserves bare `6` exclusively for 1st-inversion triads; major-6th/m6 use `(6)`, sus keeps explicit label.
 static String formatRoman(const String& numeral, int t, bool useDegForDim, int bassRel,
                           const char16_t* target = u"")
 {
-    if (bassRel <= 0) {
+    if (bassRel <= 0 || t == TMPL_MAJ6 || t == TMPL_MIN6
+        || t == TMPL_SUS2 || t == TMPL_SUS4 || t == TMPL_7SUS4) {
         return numeral + romanSuffix(t, useDegForDim) + target;
     }
 
     String fig;
     if (isTriadTmpl(t)) {
-        if (bassRel == 2 || bassRel == 3 || bassRel == 4 || bassRel == 5) {
+        if (bassRel == 3 || bassRel == 4) {
             fig = u"6";
         } else if (bassRel == 6 || bassRel == 7 || bassRel == 8) {
             fig = u"6/4";
         }
-    } else if (t == 11) {
-        // Major-6th chords do not use 7th-chord figured-bass inversions (avoid I4/2 on C6/A, I4/3 on C6/G).
-        return numeral + romanSuffix(t, useDegForDim) + target;
     } else {
         if (bassRel == 3 || bassRel == 4) {
             fig = u"6/5";
@@ -1604,19 +2024,22 @@ static String formatRoman(const String& numeral, int t, bool useDegForDim, int b
     }
 
     String qual;
-    if (t == 2) {
-        // Always use ° for inverted dim triads (vii°6, vii°6/4, ii°6)
+    if (t == TMPL_DIM) {
         qual = u"\u00B0";
-    } else if (t == 3) {
+    } else if (t == TMPL_AUG) {
         qual = u"+";
-    } else if (t == 7) {
+    } else if (t == TMPL_MAJ7) {
         qual = u"maj";
-    } else if (t == 9) {
+    } else if (t == TMPL_MMAJ7) {
+        qual = u"(maj)";
+    } else if (t == TMPL_M7B5) {
         qual = u"\u00F8";
-    } else if (t == 10) {
+    } else if (t == TMPL_DIM7) {
         qual = u"\u00B0";
-    } else if (t == 12) {
+    } else if (t == TMPL_AUG7) {
         qual = u"+";
+    } else if (t == TMPL_7B5) {
+        qual = u"(\u266D5)";
     }
 
     return numeral + qual + fig + target;
@@ -1634,21 +2057,23 @@ static bool isDiatonicInKey(int rootPc, int t, int tonicPc, bool isMinor, bool& 
         return (rel == 2 && isMinTmpl(t))
                || (rel == 4 && isMinTmpl(t))
                || (rel == 5 && isMajNoDom7Tmpl(t))
-               || (rel == 7 && (t == 0 || t == 3 || t == 4 || t == 5 || t == 6 || t == 11 || t == 12))
+               || (rel == 7 && isDomTriadOrSeventh(t))
+               || (rel == 7 && (t == TMPL_SUS2 || t == TMPL_MAJ6))
                || (rel == 9 && isMinTmpl(t))
-               || (rel == 11 && (t == 2 || t == 9));
+               || (rel == 11 && (t == TMPL_DIM || t == TMPL_M7B5));
     }
     if (rel == 0 && isMinTmpl(t)) {
         outIsTonic = true;
         return true;
     }
-    return (rel == 2 && (t == 2 || t == 9))
-           || (rel == 3 && (isMajNoDom7Tmpl(t) || t == 3)) // incl. harmonic minor ♭III+
+    return (rel == 2 && (t == TMPL_DIM || t == TMPL_M7B5))
+           || (rel == 3 && (isMajNoDom7Tmpl(t) || t == TMPL_AUG)) // incl. harmonic minor ♭III+
            || (rel == 5 && isMinTmpl(t))
-           || (rel == 7 && (isMinTmpl(t) || isDomTmpl(t))) // incl. harmonic minor V
+           || (rel == 7 && (isMinTmpl(t) || isDomTriadOrSeventh(t))) // incl. harmonic minor V
            || (rel == 8 && isMajNoDom7Tmpl(t))
-           || (rel == 10 && (t == 0 || t == 4 || t == 5 || t == 6 || t == 11))
-           || (rel == 11 && isDimTmpl(t));                 // incl. harmonic minor vii°
+           || (rel == 10 && (t == TMPL_MAJ || t == TMPL_SUS2 || t == TMPL_SUS4
+                             || t == TMPL_DOM7 || t == TMPL_MAJ6 || t == TMPL_AUG7 || t == TMPL_7SUS4))
+           || (rel == 11 && isDimTmpl(t)); // incl. harmonic minor vii°
 }
 
 static bool isGeneratedKeyMarker(const EngravingItem* item)
@@ -1754,7 +2179,7 @@ static bool hasSectionBoundaryBetween(const Measure* prevM, const Measure* curM)
         if (pm != prevM && pm->repeatStart()) {
             return true;
         }
-        if (pm->repeatEnd()) {
+        if (pm->repeatEnd() || pm->sectionBreak()) {
             return true;
         }
         const BarLineType bt = pm->endBarLineType();
@@ -1766,6 +2191,172 @@ static bool hasSectionBoundaryBetween(const Measure* prevM, const Measure* curM)
         }
     }
     return false;
+}
+
+/// Checks whether a secondary dominant V/target resolves directly (to target),
+/// deceptively (to vi/target = target+9), or via a valid dominant chain (V/target -> V/next -> next)
+/// within the same section.
+static bool hasValidSecondaryDomResolution(int domRel,
+                                           int targetRel,
+                                           const EmittedChord* nextDc,
+                                           const EmittedChord* nextDc2,
+                                           int tonicPc)
+{
+    if (!nextDc) {
+        return false;
+    }
+    const int nextRel = mod12(nextDc->rootPc - tonicPc);
+    const int nextT = nextDc->templateIdx;
+    // Direct resolution to tonicized target or deceptive resolution (+9 semitones = vi/target).
+    if (nextRel == targetRel) {
+        return true;
+    }
+    if (nextRel == mod12(targetRel + 9) && isMinTmpl(nextT)) {
+        return true;
+    }
+    // Same-root quality sustain/change followed by target (e.g. V/ii -> V7/ii -> ii).
+    if (nextRel == domRel && nextDc2 && mod12(nextDc2->rootPc - tonicPc) == targetRel) {
+        return true;
+    }
+    // Secondary dominant chain (e.g. V/V -> V7/I -> I, or V/vi -> V/ii -> ii).
+    if (nextRel == targetRel && isDomTriadOrSeventh(nextT)) {
+        return true;
+    }
+    // V/V -> I6/4 -> V cadential 6/4 interpolation.
+    if (targetRel == 7 && nextRel == 0 && (nextT == TMPL_MAJ || nextT == TMPL_MIN)
+        && effectiveBassPc(*nextDc) == mod12(tonicPc + 7)) {
+        return true;
+    }
+    return false;
+}
+
+static bool hasValidSubV7Resolution(int targetRel,
+                                    const EmittedChord* nextDc,
+                                    const EmittedChord* nextDc2,
+                                    int tonicPc)
+{
+    if (nextDc && mod12(nextDc->rootPc - tonicPc) == targetRel) {
+        return true;
+    }
+    if (nextDc && nextDc2 && mod12(nextDc2->rootPc - tonicPc) == targetRel
+        && (nextDc->templateIdx == TMPL_DOM7 || nextDc->templateIdx == TMPL_SUS4 || nextDc->templateIdx == TMPL_7SUS4)) {
+        return true;
+    }
+    return false;
+}
+
+static bool isRelatedSecondaryII(int rel, int t, int nextRel, int nextT, bool isMinor)
+{
+    if (!isDomTriadOrSeventh(nextT)) {
+        return false;
+    }
+    const bool isSubdomPrep = (isMinTmpl(t) || t == TMPL_DIM || t == TMPL_M7B5);
+    if (!isMinor) {
+        if (rel == 4 && isSubdomPrep && nextRel == 9) { return true; } // ii/ii
+        if (rel == 6 && isSubdomPrep && nextRel == 11) { return true; } // ii/iii
+        if (rel == 7 && isMinTmpl(t) && nextRel == 0 && isDomTmpl(nextT)) { return true; } // ii/IV
+        if (rel == 9 && isSubdomPrep && nextRel == 2) { return true; } // ii/V (allows ø/dim!)
+        if (rel == 11 && isSubdomPrep && nextRel == 4) { return true; } // ii/vi
+    } else {
+        if (rel == 7 && isSubdomPrep && nextRel == 0 && isDomTmpl(nextT)) { return true; } // ii/iv
+        if (rel == 9 && isSubdomPrep && nextRel == 2) { return true; } // ii/V
+        if (rel == 10 && isMinTmpl(t) && nextRel == 3 && isDomTmpl(nextT)) { return true; } // ii/bVI
+        if (rel == 0 && isMinTmpl(t) && nextRel == 5 && isDomTmpl(nextT)) { return true; } // ii/bVII
+        if (rel == 5 && isMinTmpl(t) && nextRel == 10 && isDomTmpl(nextT)) { return true; } // ii/bIII
+    }
+    return false;
+}
+
+/// Post-key-detection polish:
+///  1. Symmetrical aug (TMPL_AUG) root disambiguation using the Viterbi-detected local key.
+///  2. Function-aware flat spelling for bVI / bII / bIII / bVII (e.g. G#maj7 -> Abmaj7 in C major).
+static void polishAugAndEnharmonicSpelling(std::vector<EmittedChord>& chords,
+                                           const std::vector<LocalKey>& localKeys)
+{
+    static constexpr int FLAT_TPC[12] = {
+        Tpc::TPC_C, Tpc::TPC_D_B, Tpc::TPC_D, Tpc::TPC_E_B, Tpc::TPC_E, Tpc::TPC_F,
+        Tpc::TPC_G_B, Tpc::TPC_G, Tpc::TPC_A_B, Tpc::TPC_A, Tpc::TPC_B_B, Tpc::TPC_B
+    };
+
+    auto deriveBassTpc = [](int rootTpc, int bRel, int tmplIdx) -> int {
+        if (!tpcIsValid(rootTpc)) {
+            return Tpc::TPC_INVALID;
+        }
+        int derived = Tpc::TPC_INVALID;
+        switch (bRel) {
+        case 2: derived = rootTpc + 2; break;
+        case 3: derived = rootTpc - 3; break;
+        case 4: derived = rootTpc + 4; break;
+        case 5: derived = rootTpc - 1; break;
+        case 6: derived = rootTpc - 6; break;
+        case 7: derived = rootTpc + 1; break;
+        case 8: derived = rootTpc + 8; break;
+        case 9: derived = (tmplIdx == TMPL_DIM7) ? (rootTpc - 9) : (rootTpc + 3); break;
+        case 10: derived = rootTpc - 2; break;
+        case 11: derived = rootTpc + 5; break;
+        default: break;
+        }
+        return (derived >= Tpc::TPC_MIN && derived <= Tpc::TPC_MAX && tpcIsValid(derived))
+               ? derived : Tpc::TPC_INVALID;
+    };
+
+    const size_t N = chords.size();
+    for (size_t i = 0; i < N; ++i) {
+        EmittedChord& ec = chords[i];
+        const LocalKey& lk = localKeys[i];
+        const int oldBassPc = tpcIsValid(ec.bassTpc) ? mod12(tpc2pitch(ec.bassTpc)) : ec.rootPc;
+
+        // 1. Augmented triad enharmonic root disambiguation in detected local key.
+        if (ec.templateIdx == TMPL_AUG) {
+            const EmittedChord* nextDc = (i + 1 < N && !hasSectionBoundaryBetween(ec.measure, chords[i + 1].measure))
+                                         ? &chords[i + 1] : nullptr;
+            const int cands[3] = { ec.rootPc, mod12(ec.rootPc + 4), mod12(ec.rootPc + 8) };
+            int bestRoot = ec.rootPc;
+            int bestPrio = -1;
+            for (int candR : cands) {
+                const int rel = mod12(candR - lk.tonicPc);
+                int prio = 0;
+                if (rel == 7) {
+                    prio = 4; // V+
+                } else if (!lk.isMinor && rel == 0 && nextDc && mod12(nextDc->rootPc - candR) == 5) {
+                    prio = 3; // I+ -> IV
+                } else if ((!lk.isMinor && rel == 5) || (lk.isMinor && rel == 3)) {
+                    prio = 2; // IV+ or harmonic minor bIII+
+                } else if (candR == ec.rootPc && candR == oldBassPc) {
+                    prio = 1;
+                }
+                if (prio > bestPrio) {
+                    bestPrio = prio;
+                    bestRoot = candR;
+                }
+            }
+            if (bestRoot != ec.rootPc) {
+                ec.rootPc = bestRoot;
+                ec.rootTpc = FLAT_TPC[mod12(bestRoot)];
+                if (oldBassPc == bestRoot) {
+                    ec.bassTpc = Tpc::TPC_INVALID;
+                } else {
+                    const int dt = deriveBassTpc(ec.rootTpc, mod12(oldBassPc - bestRoot), ec.templateIdx);
+                    ec.bassTpc = tpcIsValid(dt) ? dt : FLAT_TPC[mod12(oldBassPc)];
+                }
+            }
+        }
+
+        // 2. Function-aware flat spelling for bII, bIII, bVI, bVII (fixes G#maj7 -> Abmaj7, C#maj7 -> Dbmaj7).
+        const int rel = mod12(ec.rootPc - lk.tonicPc);
+        const bool isFlatDegree = (rel == 1 && (isMajNoDom7Tmpl(ec.templateIdx) || ec.templateIdx == TMPL_DOM7))
+                                  || (rel == 3 && (isMajNoDom7Tmpl(ec.templateIdx) || ec.templateIdx == TMPL_DOM7))
+                                  || (rel == 8 && (isMajNoDom7Tmpl(ec.templateIdx) || ec.templateIdx == TMPL_DOM7))
+                                  || (rel == 10 && (isMajNoDom7Tmpl(ec.templateIdx) || ec.templateIdx == TMPL_DOM7));
+        if (isFlatDegree && tpcIsValid(ec.rootTpc) && static_cast<int>(tpc2alter(ec.rootTpc)) > 0) {
+            ec.rootTpc = FLAT_TPC[mod12(ec.rootPc)];
+            if (tpcIsValid(ec.bassTpc)) {
+                const int bRel = mod12(oldBassPc - ec.rootPc);
+                const int dt = deriveBassTpc(ec.rootTpc, bRel, ec.templateIdx);
+                ec.bassTpc = tpcIsValid(dt) ? dt : FLAT_TPC[mod12(oldBassPc)];
+            }
+        }
+    }
 }
 
 /// Two-pass global Viterbi DP over all 24 keys (12 major + 12 minor) across the entire emitted score.
@@ -1810,22 +2401,41 @@ static std::vector<LocalKey> detectKeysViterbi(const std::vector<EmittedChord>& 
         const bool hasNext2 = (nextDc2 != nullptr);
         const int next2Rel = hasNext2 ? mod12(nextDc2->rootPc - tonicPc) : -1;
 
-        // 1. Tonic / diatonic (incl. harmonic minor V, V7, vii°, vii°7, ♭III+)
+        const int prevRel = (i > 0) ? mod12(chords[i - 1].rootPc - tonicPc) : -1;
+        const bool nextInSameSec = hasNext && !hasDoubleBarOrRepeat[i + 1];
+        const bool next2InSameSec = hasNext2 && nextInSameSec && !hasDoubleBarOrRepeat[i + 2];
+        const EmittedChord* sNext = nextInSameSec ? nextDc : nullptr;
+        const EmittedChord* sNext2 = next2InSameSec ? nextDc2 : nullptr;
+
+        // 1. Tonic / diatonic (incl. harmonic minor V, V7, vii°, vii°7, ♭III+, ♭VII+7)
         bool isTonic = false;
         if (isDiatonicInKey(dc.rootPc, t, tonicPc, isMinor, isTonic)) {
             return isTonic ? -0.45 : 0.00;
         }
 
+        // 1b. Related secondary ii/x (synced with classifyRomanNumeral)
+        if (sNext && isRelatedSecondaryII(rel, t, mod12(sNext->rootPc - tonicPc), sNext->templateIdx, isMinor)) {
+            return 0.70;
+        }
+
+        // 1c. Neapolitan ♭II (no longer penalized as 2.50 foreign!)
+        if (rel == 1 && isMajNoDom7Tmpl(t)) {
+            return 0.95;
+        }
+
         // 2. Augmented sixth (It+6 / Fr+6 / Ger+6 resolving to V or cadential I6/4)
-        if (hasNext) {
+        if (sNext) {
             const int b6 = mod12(tonicPc + 8);
             const int t1 = tonicPc;
             const int s4 = mod12(tonicPc + 6);
             const int d2 = mod12(tonicPc + 2);
             const int b3 = mod12(tonicPc + 3);
-            const bool resolvesToV = (nextRel == 7 && isDomTmpl(nextT));
-            const bool resolvesToCad64 = (nextRel == 0 && (nextT == 0 || nextT == 1)
-                                          && nextBassPc == mod12(tonicPc + 7));
+            const int sNextRel = mod12(sNext->rootPc - tonicPc);
+            const int sNextT = sNext->templateIdx;
+            const int sNextBassPc = effectiveBassPc(*sNext);
+            const bool resolvesToV = (sNextRel == 7 && isDomTriadOrSeventh(sNextT));
+            const bool resolvesToCad64 = (sNextRel == 0 && (sNextT == TMPL_MAJ || sNextT == TMPL_MIN)
+                                          && sNextBassPc == mod12(tonicPc + 7));
             auto hasPc = [&](int p) { return (dc.pcMask & uint16_t(1u << p)) != 0; };
             if ((bPc == b6 || dc.rootPc == b6) && (resolvesToV || resolvesToCad64)
                 && hasPc(b6) && hasPc(t1) && hasPc(s4)) {
@@ -1837,48 +2447,52 @@ static std::vector<LocalKey> detectKeysViterbi(const std::vector<EmittedChord>& 
             }
         }
 
-        // 3. Secondary dominant (V/x, V7/x, V+7/x)
-        if (isDomTmpl(t)) {
+        // 3. Secondary dominant (V/x, V7/x, V+7/x, V7b5/x, V7sus4/x) — requires resolution or chain!
+        if (isDomTriadOrSeventh(t)) {
+            const bool hasValidChain = (prevRel >= 0 && isDomTriadOrSeventh(chords[i - 1].templateIdx)
+                                        && mod12(chords[i - 1].rootPc - dc.rootPc) == 7);
+            auto checkSec = [&](int r, int target) {
+                return rel == r && (hasValidSecondaryDomResolution(r, target, sNext, sNext2, tonicPc) || hasValidChain);
+            };
             if (!isMinor) {
-                if (rel == 9 || rel == 11 || (rel == 0 && (t == 6 || t == 12)) || rel == 2 || rel == 4) {
+                if (checkSec(9, 2) || checkSec(11, 4)
+                    || (isDomTmpl(t) && checkSec(0, 5))
+                    || checkSec(2, 7) || checkSec(4, 9)) {
                     return 1.00;
                 }
             } else {
-                if ((rel == 0 && (t == 6 || t == 12)) || rel == 2 || (rel == 3 && (t == 6 || t == 12))
-                    || (rel == 5 && (t == 6 || t == 12)) || (rel == 10 && (t == 6 || t == 12) && hasNext && nextRel == 3)) {
+                if ((isDomTmpl(t) && checkSec(0, 5)) || checkSec(2, 7)
+                    || (isDomTmpl(t) && checkSec(3, 8))
+                    || (isDomTmpl(t) && checkSec(5, 10))
+                    || (isDomTmpl(t) && checkSec(10, 3))) {
                     return 1.00;
                 }
             }
         }
 
-        // 4. Tritone substitution (subV7 / subV7/x)
-        if (t == 6) {
-            if (rel == 1) {
+        // 4. Tritone substitution (subV7 / subV7/x) — requires resolution!
+        if (t == TMPL_DOM7 || t == TMPL_7B5) {
+            if (rel == 1 && hasValidSubV7Resolution(0, sNext, sNext2, tonicPc)) {
                 return 1.10;
             }
-            if (hasNext || hasNext2) {
-                auto resolvesTo = [&](int targetRel) {
-                    return (hasNext && nextRel == targetRel) || (hasNext2 && next2Rel == targetRel);
-                };
-                if ((rel == 8 && resolvesTo(7))
-                    || (rel == 3 && resolvesTo(2))
-                    || (rel == 10 && resolvesTo(9))
-                    || (rel == 6 && resolvesTo(5))
-                    || (rel == 5 && resolvesTo(4))) {
-                    return 1.10;
-                }
+            if ((rel == 8 && hasValidSubV7Resolution(7, sNext, sNext2, tonicPc))
+                || (rel == 3 && hasValidSubV7Resolution(2, sNext, sNext2, tonicPc))
+                || (rel == 10 && hasValidSubV7Resolution(9, sNext, sNext2, tonicPc))
+                || (rel == 6 && hasValidSubV7Resolution(5, sNext, sNext2, tonicPc))
+                || (rel == 5 && hasValidSubV7Resolution(4, sNext, sNext2, tonicPc))) {
+                return 1.10;
             }
         }
 
         // 5. Modal interchange / borrowed (parallel minor in major, parallel major/Dorian in minor)
         if (!isMinor) {
             if ((rel == 0 && isMinTmpl(t))
-                || (rel == 2 && (t == 2 || t == 9))
-                || (rel == 3 && (isMajNoDom7Tmpl(t) || t == 6))
+                || (rel == 2 && (t == TMPL_DIM || t == TMPL_M7B5))
+                || (rel == 3 && (isMajNoDom7Tmpl(t) || t == TMPL_DOM7))
                 || (rel == 5 && isMinTmpl(t))
                 || (rel == 7 && isMinTmpl(t))
-                || (rel == 8 && (isMajNoDom7Tmpl(t) || t == 6))
-                || (rel == 10 && (isMajNoDom7Tmpl(t) || t == 6))) {
+                || (rel == 8 && (isMajNoDom7Tmpl(t) || t == TMPL_DOM7))
+                || (rel == 10 && (isMajNoDom7Tmpl(t) || t == TMPL_DOM7))) {
                 return 1.10;
             }
         } else {
@@ -1886,7 +2500,7 @@ static std::vector<LocalKey> detectKeysViterbi(const std::vector<EmittedChord>& 
                 || (rel == 2 && isMinTmpl(t))
                 || (rel == 4 && isMinTmpl(t))
                 || (rel == 5 && isMajNoDom7Tmpl(t))
-                || (rel == 9 && (isMinTmpl(t) || t == 2 || t == 9))) {
+                || (rel == 9 && (isMinTmpl(t) || t == TMPL_DIM || t == TMPL_M7B5))) {
                 return 1.10;
             }
         }
@@ -1960,6 +2574,17 @@ static std::vector<LocalKey> detectKeysViterbi(const std::vector<EmittedChord>& 
         parent[0][k] = -1;
     }
 
+    // Scale key-change transition costs by harmonic density (chords per measure) so fast
+    // ragtime pieces don't modulate ~4x more easily per bar than slow chorales.
+    size_t uniqueMeasures = 1;
+    for (size_t i = 1; i < N; ++i) {
+        if (chords[i].measure != chords[i - 1].measure) {
+            ++uniqueMeasures;
+        }
+    }
+    const double chordsPerMeasure = double(N) / double(std::max<size_t>(1, uniqueMeasures));
+    const double keyTransScale = std::clamp(chordsPerMeasure, 0.75, 2.50);
+
     for (size_t i = 1; i < N; ++i) {
         const int wk = (chords[i].key == Key::INVALID) ? 0 : int(chords[i].key);
         const int majT = mod12(wk * 7);
@@ -1981,9 +2606,9 @@ static std::vector<LocalKey> detectKeysViterbi(const std::vector<EmittedChord>& 
                     if (keySigChg && matchesSig) {
                         trans = 1.50;
                     } else if (barChg) {
-                        trans = 5.00;
+                        trans = 5.00 * keyTransScale;
                     } else {
-                        trans = 9.00;
+                        trans = 9.00 * keyTransScale;
                     }
                 }
                 const double candVal = dp[i - 1][prevK] + trans + em;
@@ -2045,33 +2670,33 @@ static RomanResult classifyRomanNumeral(const EmittedChord& dc,
     const int t = dc.templateIdx;
     const int bassRel = includeInversions ? bassIntervalFromRoot(dc) : 0;
     const int bPc = effectiveBassPc(dc);
-    const bool hasNext = (nextDc != nullptr);
-    const int nextRel = hasNext ? mod12(nextDc->rootPc - tonicPc) : -1;
-    const int nextT = hasNext ? nextDc->templateIdx : -1;
-    const int nextBassPc = hasNext ? effectiveBassPc(*nextDc) : -1;
-    const bool hasNext2 = (nextDc2 != nullptr);
-    const int next2Rel = hasNext2 ? mod12(nextDc2->rootPc - tonicPc) : -1;
+    const bool nextInSameSec = (nextDc != nullptr) && !hasSectionBoundaryBetween(dc.measure, nextDc->measure);
+    const EmittedChord* sNext = nextInSameSec ? nextDc : nullptr;
+    const bool next2InSameSec = nextInSameSec && (nextDc2 != nullptr)
+                                && !hasSectionBoundaryBetween(nextDc->measure, nextDc2->measure);
+    const EmittedChord* sNext2 = next2InSameSec ? nextDc2 : nullptr;
+    const int nextRel = sNext ? mod12(sNext->rootPc - tonicPc) : -1;
+    const int nextT = sNext ? sNext->templateIdx : -1;
+    const int nextBassPc = sNext ? effectiveBassPc(*sNext) : -1;
 
     // ------------------------------------------------------------------
     // 1. Contextual Related Secondary ii (ii/x, ii7/x, ii♭5/x, iiø/x)
+    //    Supported in BOTH major and minor keys (including iiø/V).
     //    STRICTLY only when nextChord is its secondary dominant V/x or V7/x!
-    //    Diatonic iii/iii7/vi/vi7 stay diatonic before subV7/x or target x.
     // ------------------------------------------------------------------
-    if (!isMinor && hasNext && isDomTmpl(nextT)) {
-        if (rel == 4 && (isMinTmpl(t) || t == 2 || t == 9) && nextRel == 9) {
-            return { formatRoman(u"ii", t, false, bassRel, u"/ii"), COL_SEC_II };
-        }
-        if (rel == 6 && (isMinTmpl(t) || t == 2 || t == 9) && nextRel == 11) {
-            return { formatRoman(u"ii", t, false, bassRel, u"/iii"), COL_SEC_II };
-        }
-        if (rel == 7 && isMinTmpl(t) && nextRel == 0 && (nextT == 6 || nextT == 12)) {
-            return { formatRoman(u"ii", t, false, bassRel, u"/IV"), COL_SEC_II };
-        }
-        if (rel == 9 && isMinTmpl(t) && nextRel == 2) {
-            return { formatRoman(u"ii", t, false, bassRel, u"/V"), COL_SEC_II };
-        }
-        if (rel == 11 && (isMinTmpl(t) || t == 2 || t == 9) && nextRel == 4) {
-            return { formatRoman(u"ii", t, false, bassRel, u"/vi"), COL_SEC_II };
+    if (sNext && isRelatedSecondaryII(rel, t, nextRel, nextT, isMinor)) {
+        if (!isMinor) {
+            if (rel == 4) { return { formatRoman(u"ii", t, false, bassRel, u"/ii"), COL_SEC_II }; }
+            if (rel == 6) { return { formatRoman(u"ii", t, false, bassRel, u"/iii"), COL_SEC_II }; }
+            if (rel == 7) { return { formatRoman(u"ii", t, false, bassRel, u"/IV"), COL_SEC_II }; }
+            if (rel == 9) { return { formatRoman(u"ii", t, false, bassRel, u"/V"), COL_SEC_II }; }
+            if (rel == 11) { return { formatRoman(u"ii", t, false, bassRel, u"/vi"), COL_SEC_II }; }
+        } else {
+            if (rel == 7) { return { formatRoman(u"ii", t, false, bassRel, u"/iv"), COL_SEC_II }; }
+            if (rel == 9) { return { formatRoman(u"ii", t, false, bassRel, u"/V"), COL_SEC_II }; }
+            if (rel == 10) { return { formatRoman(u"ii", t, false, bassRel, u"/\u266DVI"), COL_SEC_II }; }
+            if (rel == 0) { return { formatRoman(u"ii", t, false, bassRel, u"/\u266DVII"), COL_SEC_II }; }
+            if (rel == 5) { return { formatRoman(u"ii", t, false, bassRel, u"/\u266DIII"), COL_SEC_II }; }
         }
     }
 
@@ -2079,14 +2704,14 @@ static RomanResult classifyRomanNumeral(const EmittedChord& dc,
     // 2. Augmented Sixths (It+6, Fr+6, Ger+6) resolving to V or I6/4 (i6/4)
     //    Checked BEFORE subV7 / ♭VI7 / borrowed / fallback!
     // ------------------------------------------------------------------
-    if (hasNext) {
+    if (sNext) {
         const int b6 = mod12(tonicPc + 8);
         const int t1 = tonicPc;
         const int s4 = mod12(tonicPc + 6);
         const int d2 = mod12(tonicPc + 2);
         const int b3 = mod12(tonicPc + 3);
-        const bool resolvesToV = (nextRel == 7 && isDomTmpl(nextT));
-        const bool resolvesToCadential64 = (nextRel == 0 && (nextT == 0 || nextT == 1)
+        const bool resolvesToV = (nextRel == 7 && isDomTriadOrSeventh(nextT));
+        const bool resolvesToCadential64 = (nextRel == 0 && (nextT == TMPL_MAJ || nextT == TMPL_MIN)
                                             && nextBassPc == mod12(tonicPc + 7));
         auto hasPc = [&](int p) { return (dc.pcMask & uint16_t(1u << p)) != 0; };
         if ((bPc == b6 || dc.rootPc == b6) && (resolvesToV || resolvesToCadential64)
@@ -2119,23 +2744,23 @@ static RomanResult classifyRomanNumeral(const EmittedChord& dc,
         if (rel == 5 && isMajNoDom7Tmpl(t)) {
             return { formatRoman(u"IV", t, false, bassRel), COL_MAJ_SUBDOM };
         }
-        if (rel == 7 && (t == 0 || t == 3 || t == 4 || t == 5 || t == 6 || t == 11 || t == 12)) {
+        if (rel == 7 && (isDomTriadOrSeventh(t) || t == TMPL_SUS2 || t == TMPL_MAJ6)) {
             return { formatRoman(u"V", t, false, bassRel), COL_MAJ_DOM };
         }
         if (rel == 9 && isMinTmpl(t)) {
             return { formatRoman(u"vi", t, false, bassRel), COL_MAJ_TONIC };
         }
-        if (rel == 11 && (t == 2 || t == 9)) {
+        if (rel == 11 && (t == TMPL_DIM || t == TMPL_M7B5)) {
             return { formatRoman(u"vii", t, false, bassRel), COL_MAJ_DOM };
         }
     } else {
         if (rel == 0 && isMinTmpl(t)) {
             return { formatRoman(u"i", t, false, bassRel), COL_MINOR_MODE };
         }
-        if (rel == 2 && (t == 2 || t == 9)) {
+        if (rel == 2 && (t == TMPL_DIM || t == TMPL_M7B5)) {
             return { formatRoman(u"ii", t, false, bassRel), COL_MINOR_MODE };
         }
-        if (rel == 3 && t == 3) {
+        if (rel == 3 && t == TMPL_AUG) {
             // Harmonic minor ♭III+
             return { formatRoman(u"\u266DIII", t, false, bassRel), COL_BIII_AUG };
         }
@@ -2148,15 +2773,16 @@ static RomanResult classifyRomanNumeral(const EmittedChord& dc,
         if (rel == 7 && isMinTmpl(t)) {
             return { formatRoman(u"v", t, false, bassRel), COL_MINOR_MODE };
         }
-        if (rel == 7 && isDomTmpl(t)) {
+        if (rel == 7 && isDomTriadOrSeventh(t)) {
             // Harmonic minor V
             return { formatRoman(u"V", t, true, bassRel), COL_HARM_MIN_DOM };
         }
         if (rel == 8 && isMajNoDom7Tmpl(t)) {
             return { formatRoman(u"\u266DVI", t, false, bassRel), COL_MINOR_MODE };
         }
-        if (rel == 10 && (t == 0 || t == 4 || t == 5 || t == 6 || t == 11 || t == 12)) {
-            if ((t == 6 || t == 12) && hasNext && nextRel == 3 && isMajNoDom7Tmpl(nextT)) {
+        if (rel == 10 && (t == TMPL_MAJ || t == TMPL_SUS2 || t == TMPL_SUS4
+                          || t == TMPL_DOM7 || t == TMPL_MAJ6 || t == TMPL_AUG7 || t == TMPL_7SUS4)) {
+            if (isDomTmpl(t) && hasValidSecondaryDomResolution(10, 3, sNext, sNext2, tonicPc)) {
                 return { formatRoman(u"V", t, true, bassRel, u"/\u266DIII"), COL_SEC_DOM };
             }
             return { formatRoman(u"\u266DVII", t, false, bassRel), COL_MINOR_MODE };
@@ -2169,38 +2795,40 @@ static RomanResult classifyRomanNumeral(const EmittedChord& dc,
 
     // ------------------------------------------------------------------
     // 4. Secondary Dominants (V/x, V7/x, inverted V6/5/x, V4/3/x, V4/2/x)
+    //    STRICTLY requires direct resolution, deceptive resolution (vi/x),
+    //    or dominant chain within the same section!
     // ------------------------------------------------------------------
-    if (isDomTmpl(t)) {
+    if (isDomTriadOrSeventh(t)) {
         if (!isMinor) {
-            if (rel == 9) {
+            if (rel == 9 && hasValidSecondaryDomResolution(9, 2, sNext, sNext2, tonicPc)) {
                 return { formatRoman(u"V", t, true, bassRel, u"/ii"), COL_SEC_DOM };
             }
-            if (rel == 11) {
+            if (rel == 11 && hasValidSecondaryDomResolution(11, 4, sNext, sNext2, tonicPc)) {
                 return { formatRoman(u"V", t, true, bassRel, u"/iii"), COL_SEC_DOM };
             }
-            if (rel == 0 && (t == 6 || t == 12)) {
+            if (rel == 0 && isDomTmpl(t) && hasValidSecondaryDomResolution(0, 5, sNext, sNext2, tonicPc)) {
                 return { formatRoman(u"V", t, true, bassRel, u"/IV"), COL_SEC_DOM };
             }
-            if (rel == 2) {
+            if (rel == 2 && hasValidSecondaryDomResolution(2, 7, sNext, sNext2, tonicPc)) {
                 return { formatRoman(u"V", t, true, bassRel, u"/V"), COL_SEC_DOM };
             }
-            if (rel == 4) {
+            if (rel == 4 && hasValidSecondaryDomResolution(4, 9, sNext, sNext2, tonicPc)) {
                 return { formatRoman(u"V", t, true, bassRel, u"/vi"), COL_SEC_DOM };
             }
         } else {
-            if (rel == 0 && (t == 6 || t == 12)) {
+            if (rel == 0 && isDomTmpl(t) && hasValidSecondaryDomResolution(0, 5, sNext, sNext2, tonicPc)) {
                 return { formatRoman(u"V", t, true, bassRel, u"/iv"), COL_SEC_DOM };
             }
-            if (rel == 2) {
+            if (rel == 2 && hasValidSecondaryDomResolution(2, 7, sNext, sNext2, tonicPc)) {
                 return { formatRoman(u"V", t, true, bassRel, u"/V"), COL_SEC_DOM };
             }
-            if (rel == 3 && (t == 6 || t == 12)) {
+            if (rel == 3 && isDomTmpl(t) && hasValidSecondaryDomResolution(3, 8, sNext, sNext2, tonicPc)) {
                 return { formatRoman(u"V", t, true, bassRel, u"/\u266DVI"), COL_SEC_DOM };
             }
-            if (rel == 5 && (t == 6 || t == 12)) {
+            if (rel == 5 && isDomTmpl(t) && hasValidSecondaryDomResolution(5, 10, sNext, sNext2, tonicPc)) {
                 return { formatRoman(u"V", t, true, bassRel, u"/\u266DVII"), COL_SEC_DOM };
             }
-            if (rel == 10 && (t == 6 || t == 12) && hasNext && nextRel == 3) {
+            if (rel == 10 && isDomTmpl(t) && hasValidSecondaryDomResolution(10, 3, sNext, sNext2, tonicPc)) {
                 return { formatRoman(u"V", t, true, bassRel, u"/\u266DIII"), COL_SEC_DOM };
             }
         }
@@ -2244,30 +2872,28 @@ static RomanResult classifyRomanNumeral(const EmittedChord& dc,
 
     // ------------------------------------------------------------------
     // 6. Tritone Substitutions (subV7, subV7/x) & Neapolitan (♭II)
+    //    STRICTLY requires resolution within the same section!
     // ------------------------------------------------------------------
-    if (rel == 1 && t == 6) {
+    if (rel == 1 && (t == TMPL_DOM7 || t == TMPL_7B5) && hasValidSubV7Resolution(0, sNext, sNext2, tonicPc)) {
         return { u"subV7", COL_SUBV };
     }
     if (rel == 1 && isMajNoDom7Tmpl(t)) {
         return { formatRoman(u"\u266DII", t, false, bassRel), COL_NEAPOLITAN };
     }
-    if (t == 6 && (hasNext || hasNext2)) {
-        auto resolvesTo = [&](int targetRel) {
-            return (hasNext && nextRel == targetRel) || (hasNext2 && next2Rel == targetRel);
-        };
-        if (rel == 8 && resolvesTo(7)) {
+    if (t == TMPL_DOM7 || t == TMPL_7B5) {
+        if (rel == 8 && hasValidSubV7Resolution(7, sNext, sNext2, tonicPc)) {
             return { u"subV7/V", COL_SUBV };
         }
-        if (rel == 3 && resolvesTo(2)) {
+        if (rel == 3 && hasValidSubV7Resolution(2, sNext, sNext2, tonicPc)) {
             return { u"subV7/ii", COL_SUBV };
         }
-        if (rel == 10 && resolvesTo(9)) {
+        if (rel == 10 && hasValidSubV7Resolution(9, sNext, sNext2, tonicPc)) {
             return { u"subV7/vi", COL_SUBV };
         }
-        if (rel == 6 && resolvesTo(5)) {
+        if (rel == 6 && hasValidSubV7Resolution(5, sNext, sNext2, tonicPc)) {
             return { u"subV7/IV", COL_SUBV };
         }
-        if (rel == 5 && resolvesTo(4)) {
+        if (rel == 5 && hasValidSubV7Resolution(4, sNext, sNext2, tonicPc)) {
             return { u"subV7/iii", COL_SUBV };
         }
     }
@@ -2279,10 +2905,10 @@ static RomanResult classifyRomanNumeral(const EmittedChord& dc,
         if (rel == 0 && isMinTmpl(t)) {
             return { formatRoman(u"i", t, false, bassRel), COL_MINOR_MODE };
         }
-        if (rel == 2 && (t == 2 || t == 9)) {
+        if (rel == 2 && (t == TMPL_DIM || t == TMPL_M7B5)) {
             return { formatRoman(u"ii", t, false, bassRel), COL_MINOR_MODE };
         }
-        if (rel == 3 && (isMajNoDom7Tmpl(t) || t == 6)) {
+        if (rel == 3 && (isMajNoDom7Tmpl(t) || t == TMPL_DOM7)) {
             return { formatRoman(u"\u266DIII", t, false, bassRel), COL_MINOR_MODE };
         }
         if (rel == 5 && isMinTmpl(t)) {
@@ -2291,10 +2917,10 @@ static RomanResult classifyRomanNumeral(const EmittedChord& dc,
         if (rel == 7 && isMinTmpl(t)) {
             return { formatRoman(u"v", t, false, bassRel), COL_MINOR_MODE };
         }
-        if (rel == 8 && (isMajNoDom7Tmpl(t) || t == 6)) {
+        if (rel == 8 && (isMajNoDom7Tmpl(t) || t == TMPL_DOM7)) {
             return { formatRoman(u"\u266DVI", t, false, bassRel), COL_MINOR_MODE };
         }
-        if (rel == 10 && (isMajNoDom7Tmpl(t) || t == 6)) {
+        if (rel == 10 && (isMajNoDom7Tmpl(t) || t == TMPL_DOM7)) {
             return { formatRoman(u"\u266DVII", t, false, bassRel), COL_MINOR_MODE };
         }
     } else {
@@ -2310,10 +2936,7 @@ static RomanResult classifyRomanNumeral(const EmittedChord& dc,
         if (rel == 5 && isMajNoDom7Tmpl(t)) {
             return { formatRoman(u"IV", t, false, bassRel), COL_BORROW_MAJ };
         }
-        if (rel == 9 && isMinTmpl(t)) {
-            return { formatRoman(u"vi", t, false, bassRel), COL_BORROW_MAJ };
-        }
-        if (rel == 9 && (t == 2 || t == 9)) {
+        if (rel == 9 && (isMinTmpl(t) || t == TMPL_DIM || t == TMPL_M7B5)) {
             return { formatRoman(u"vi", t, false, bassRel), COL_BORROW_MAJ };
         }
     }
@@ -2442,6 +3065,7 @@ size_t ChordPredictor::predictChords(Score* score, const Fraction& startTick, co
 
     // 5. Global Viterbi chord decoder across all windows (independent of detectKeysViterbi).
     const HarmonicModelParams params = loadOrCreateHarmonicParams();
+    const bool effIncludeInversions = includeInversions;
     const bool hasMultipleStaves = (score->nstaves() > 1);
     const std::vector<DetectedChord> detected = decodeChordsViterbi(windows, spans, topStaff, hasMultipleStaves, params);
 
@@ -2478,7 +3102,7 @@ size_t ChordPredictor::predictChords(Score* score, const Fraction& startTick, co
             continue;
         }
 
-        int dispBassTpc = includeInversions ? dc.bassTpc : Tpc::TPC_INVALID;
+        int dispBassTpc = effIncludeInversions ? dc.bassTpc : Tpc::TPC_INVALID;
         // Suppress beat-2 oom-pah alternating /5th bass when beat 1 of the same measure
         // already emitted the same chord in root position (e.g. C -> C/G stays C),
         // while keeping genuine inversions (e.g. C -> C/E).
@@ -2492,7 +3116,8 @@ size_t ChordPredictor::predictChords(Score* score, const Fraction& startTick, co
         const bool sameChord = (dc.rootTpc == lastOutRootTpc
                                 && dc.templateIdx == lastOutTemplateIdx
                                 && dispBassTpc == lastOutDisplayedBassTpc);
-        const bool courtesyReminder = (w.isMeasureStart
+        const bool courtesyReminder = (params.courtesyRemindMeasures > 0
+                                       && w.isMeasureStart
                                        && (currentMeasureIdx - lastOutMeasureIdx) >= params.courtesyRemindMeasures);
         if (sameChord && !courtesyReminder) {
             continue;
@@ -2507,7 +3132,7 @@ size_t ChordPredictor::predictChords(Score* score, const Fraction& startTick, co
         ec.rootPc = dc.rootPc;
         ec.templateIdx = dc.templateIdx;
         ec.rootTpc = dc.rootTpc;
-        ec.bassTpc = dc.bassTpc;
+        ec.bassTpc = dispBassTpc;
         ec.pcMask = dc.pcMask;
         ec.key = key;
         emitted.push_back(ec);
@@ -2524,8 +3149,10 @@ size_t ChordPredictor::predictChords(Score* score, const Fraction& startTick, co
     const bool wantFunctions = (mode == ChordPredictionMode::ChordsAndFunctions || mode == ChordPredictionMode::FunctionsOnly);
 
     // 6. Global two-pass Viterbi DP key detection across the entire emitted score,
-    // then insert chord symbols, color-coded Roman numerals, and key/modulation markers per mode.
+    // then polish aug roots & enharmonic flat spelling using the detected keys.
     const std::vector<LocalKey> localKeys = detectKeysViterbi(emitted);
+    polishAugAndEnharmonicSpelling(emitted, localKeys);
+    rendering::score::LayoutContext layoutCtx(score);
     size_t added = 0;
     bool hasPrevEmittedKey = false;
     LocalKey prevEmittedKey { 0, false };
@@ -2551,7 +3178,7 @@ size_t ChordPredictor::predictChords(Score* score, const Fraction& startTick, co
         if (wantChords) {
             String rootStr = tpc2name(ec.rootTpc, spelling, NoteCaseType::AUTO);
             String chordText = rootStr + String(CHORD_TEMPLATES[ec.templateIdx].suffix);
-            if (includeInversions && tpcIsValid(ec.bassTpc) && ec.bassTpc != ec.rootTpc) {
+            if (effIncludeInversions && tpcIsValid(ec.bassTpc) && ec.bassTpc != ec.rootTpc) {
                 chordText += u"/" + tpc2name(ec.bassTpc, spelling, NoteCaseType::AUTO);
             }
 
@@ -2567,14 +3194,13 @@ size_t ChordPredictor::predictChords(Score* score, const Fraction& startTick, co
             score->doUndoAddElement(h);
 
             if (wantFunctions) {
-                rendering::score::LayoutContext layoutCtx(score);
                 rendering::score::HarmonyLayout::layoutHarmony(h, h->mutldata(), layoutCtx);
                 chordCenterX = h->ldata()->pos().x() + h->ldata()->bbox().center().x();
             }
         }
 
         if (wantFunctions) {
-            const RomanResult roman = classifyRomanNumeral(ec, nextEc, nextEc2, lk.tonicPc, lk.isMinor, includeInversions);
+            const RomanResult roman = classifyRomanNumeral(ec, nextEc, nextEc2, lk.tonicPc, lk.isMinor, effIncludeInversions);
             if (!roman.text.isEmpty()) {
                 Harmony* rn = Factory::createHarmony(seg);
                 rn->setTrack(0);
@@ -2594,7 +3220,6 @@ size_t ChordPredictor::predictChords(Score* score, const Fraction& startTick, co
                     rn->setPropertyFlags(Pid::OFFSET, PropertyFlags::UNSTYLED);
                     rn->setParent(seg);
 
-                    rendering::score::LayoutContext layoutCtx(score);
                     rendering::score::HarmonyLayout::layoutHarmony(rn, rn->mutldata(), layoutCtx);
                     const double rnCenterX = rn->ldata()->pos().x() + rn->ldata()->bbox().center().x();
                     rn->setOffset(PointF(chordCenterX - rnCenterX, rn->offset().y()));
@@ -2654,6 +3279,7 @@ muse::String ChordPredictor::dumpChordsReport(Score* score, bool includeInversio
     }
 
     const HarmonicModelParams params = loadOrCreateHarmonicParams();
+    const bool effIncludeInversions = includeInversions;
     const NoteSpellingType spelling = detectTargetSpelling(score);
 
     std::vector<AnalysisWindow> windows;
@@ -2731,7 +3357,7 @@ muse::String ChordPredictor::dumpChordsReport(Score* score, bool includeInversio
             continue;
         }
 
-        int dispBassTpc = includeInversions ? dc.bassTpc : Tpc::TPC_INVALID;
+        int dispBassTpc = effIncludeInversions ? dc.bassTpc : Tpc::TPC_INVALID;
         if (!w.isMeasureStart && lastOutMeasure == m
             && dc.rootPc == lastOutRootPc && dc.templateIdx == lastOutTemplateIdx
             && !tpcIsValid(lastOutDisplayedBassTpc) && tpcIsValid(dispBassTpc)
@@ -2742,7 +3368,8 @@ muse::String ChordPredictor::dumpChordsReport(Score* score, bool includeInversio
         const bool sameChord = (dc.rootTpc == lastOutRootTpc
                                 && dc.templateIdx == lastOutTemplateIdx
                                 && dispBassTpc == lastOutDisplayedBassTpc);
-        const bool courtesyReminder = (w.isMeasureStart
+        const bool courtesyReminder = (params.courtesyRemindMeasures > 0
+                                       && w.isMeasureStart
                                        && (currentMeasureIdx - lastOutMeasureIdx) >= params.courtesyRemindMeasures);
         if (sameChord && !courtesyReminder) {
             continue;
@@ -2757,7 +3384,7 @@ muse::String ChordPredictor::dumpChordsReport(Score* score, bool includeInversio
         ec.rootPc = dc.rootPc;
         ec.templateIdx = dc.templateIdx;
         ec.rootTpc = dc.rootTpc;
-        ec.bassTpc = dc.bassTpc;
+        ec.bassTpc = dispBassTpc;
         ec.pcMask = dc.pcMask;
         ec.key = key;
 
@@ -2774,6 +3401,7 @@ muse::String ChordPredictor::dumpChordsReport(Score* score, bool includeInversio
     }
 
     const std::vector<LocalKey> localKeys = detectKeysViterbi(emitted);
+    polishAugAndEnharmonicSpelling(emitted, localKeys);
     std::ostringstream oss;
     oss << "Compas | Tiempo | Acorde | Funcion | Tonalidad\n";
     oss << std::fixed << std::setprecision(1);
@@ -2797,10 +3425,10 @@ muse::String ChordPredictor::dumpChordsReport(Score* score, bool includeInversio
 
         String rootStr = tpc2name(ec.rootTpc, spelling, NoteCaseType::AUTO);
         String chordText = rootStr + String(CHORD_TEMPLATES[ec.templateIdx].suffix);
-        if (includeInversions && tpcIsValid(ec.bassTpc) && ec.bassTpc != ec.rootTpc) {
+        if (effIncludeInversions && tpcIsValid(ec.bassTpc) && ec.bassTpc != ec.rootTpc) {
             chordText += u"/" + tpc2name(ec.bassTpc, spelling, NoteCaseType::AUTO);
         }
-        const RomanResult roman = classifyRomanNumeral(ec, nextEc, nextEc2, lk.tonicPc, lk.isMinor, includeInversions);
+        const RomanResult roman = classifyRomanNumeral(ec, nextEc, nextEc2, lk.tonicPc, lk.isMinor, effIncludeInversions);
         const String keyText = formatKeyMarkerText(lk.tonicPc, lk.isMinor, spelling, false);
 
         oss << rs.measureNo << " | " << rs.beatNo << " | "

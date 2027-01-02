@@ -39,6 +39,8 @@ target_sources(notationscene PRIVATE
     internal/notationactionsshortcutsmigrator.h
     internal/msreexporter.cpp
     internal/msreexporter.h
+    internal/videoexporter.cpp
+    internal/videoexporter.h
 
     utilities/engravingitempreviewpainter.cpp
     utilities/engravingitempreviewpainter.h
@@ -47,6 +49,7 @@ target_sources(notationscene PRIVATE
 )
 
 set_source_files_properties(internal/msreexporter.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+set_source_files_properties(internal/videoexporter.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
 add_subdirectory(widgets)
 

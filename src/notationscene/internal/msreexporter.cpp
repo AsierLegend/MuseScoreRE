@@ -24,7 +24,15 @@
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #include <QDir>
 #include <QFileDialog>
@@ -135,20 +143,23 @@ static bool fillNoteBbox(const Note* note,
     return true;
 }
 
-static void appendChordNotes(const Chord* chord,
+static void appendChordNotes(const mu::engraving::Chord* chord,
                              int staffIdx,
                              const RepeatList& rl,
+                             size_t rsIdx,
                              int startUtick,
                              double startMs,
                              const std::unordered_map<const Page*, int>& pageIndexMap,
                              std::vector<ExportedNote>& notes,
-                             double& maxEndMs)
+                             double& maxEndMs,
+                             double graceAfterAnchorMs = -1.0)
 {
     if (!chord) {
         return;
     }
 
     const bool isGrace = chord->isGrace();
+    const bool isGraceAfter = isGrace && chord->isGraceAfter();
 
     for (const Note* note : chord->notes()) {
         if (!note) {
@@ -162,20 +173,45 @@ static void appendChordNotes(const Chord* chord,
         double noteStartMs = startMs;
         double noteEndMs = startMs;
 
-        if (isGrace) {
+        if (isGraceAfter && graceAfterAnchorMs >= 0.0) {
+            noteStartMs = graceAfterAnchorMs;
+            noteEndMs = graceAfterAnchorMs + GRACE_VISUAL_MS;
+        } else if (isGrace) {
             noteStartMs = std::max(0.0, startMs - GRACE_VISUAL_MS);
             noteEndMs = startMs;
         } else {
             int totalTicks = std::max(1, chord->actualTicks().ticks());
+            std::unordered_set<const Note*> visited;
+            visited.insert(note);
+
+            size_t curRsIdx = rsIdx;
+            const RepeatSegment* curRs = (curRsIdx < rl.size()) ? rl[curRsIdx] : nullptr;
             const Note* cur = note;
-            int safety = 0;
-            while (cur && cur->tieFor() && cur->tieFor()->endNote() && safety < 64) {
+
+            while (cur && cur->tieFor() && cur->tieFor()->endNote()) {
                 const Note* nextN = cur->tieFor()->endNote();
-                if (nextN->chord()) {
-                    totalTicks += std::max(0, nextN->chord()->actualTicks().ticks());
+                if (!visited.insert(nextN).second) {
+                    break;
                 }
+                const mu::engraving::Chord* nextChord = nextN->chord();
+                if (!nextChord) {
+                    break;
+                }
+                const int nextTick = nextChord->tick().ticks();
+                if (curRs && (nextTick < curRs->tick || nextTick >= curRs->endTick())) {
+                    // Only follow a tie across a RepeatSegment boundary when the next
+                    // segment in playback order actually contains nextTick (contiguous repeat).
+                    const size_t nextRsIdx = curRsIdx + 1;
+                    const RepeatSegment* nextRs = (nextRsIdx < rl.size()) ? rl[nextRsIdx] : nullptr;
+                    if (nextRs && nextTick >= nextRs->tick && nextTick < nextRs->endTick()) {
+                        curRsIdx = nextRsIdx;
+                        curRs = nextRs;
+                    } else {
+                        break;
+                    }
+                }
+                totalTicks += std::max(0, nextChord->actualTicks().ticks());
                 cur = nextN;
-                ++safety;
             }
             noteEndMs = rl.utick2utime(startUtick + totalTicks) * 1000.0;
             if (noteEndMs <= noteStartMs + 10.0) {
@@ -219,13 +255,26 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
         return;
     }
 
-    Score* score = notation->elements()->msScore();
-    if (!score || score->nstaves() == 0) {
+    Score* originalScore = notation->elements()->msScore();
+    if (!originalScore || originalScore->nstaves() == 0) {
         QMessageBox::warning(nullptr,
                              QObject::tr("Exportar paquete móvil (.msre)"),
                              QObject::tr("La partitura no contiene pentagramas para exportar."));
         return;
     }
+
+    auto revalidateScore = [&]() -> Score* {
+        if (!notation || !notation->elements()) {
+            return nullptr;
+        }
+        Score* cur = notation->elements()->msScore();
+        if (!cur || cur != originalScore || cur->nstaves() == 0) {
+            return nullptr;
+        }
+        return cur;
+    };
+
+    Score* score = originalScore;
 
     if (!writers) {
         QMessageBox::warning(nullptr,
@@ -267,6 +316,14 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
         savePath += QStringLiteral(".msre");
     }
 
+    score = revalidateScore();
+    if (!score) {
+        QMessageBox::warning(nullptr,
+                             QObject::tr("Exportación cancelada"),
+                             QObject::tr("La partitura fue cerrada o modificada antes de iniciar la exportación."));
+        return;
+    }
+
     const QMessageBox::StandardButton audioChoice = QMessageBox::question(
         nullptr,
         QObject::tr("Incluir audio"),
@@ -279,8 +336,26 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
         return;
     }
 
+    score = revalidateScore();
+    if (!score) {
+        QMessageBox::warning(nullptr,
+                             QObject::tr("Exportación cancelada"),
+                             QObject::tr("La partitura fue cerrada o modificada antes de iniciar la exportación."));
+        return;
+    }
+
+    struct TempFileGuard {
+        QString path;
+        ~TempFileGuard()
+        {
+            if (!path.isEmpty()) {
+                QFile::remove(path);
+            }
+        }
+    };
+
     bool includeAudio = (audioChoice == QMessageBox::Yes);
-    muse::ByteArray audioData;
+    TempFileGuard tempOggGuard;
     bool audioExported = false;
 
     if (includeAudio) {
@@ -291,6 +366,7 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
             if (tempOgg.open()) {
                 const QString tempOggPath = tempOgg.fileName();
                 tempOgg.close();
+                tempOggGuard.path = tempOggPath;
 
                 muse::io::File outFile(tempOggPath);
                 outFile.setMeta("file_path", tempOggPath.toStdString());
@@ -298,15 +374,15 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
                 audioOpts[project::INotationWriter::OptionKey::WAIT_FOR_COMPLETION] = muse::Val(true);
 
                 const muse::Ret audioRet = oggWriter->write(notation, outFile, audioOpts);
-                if (audioRet) {
-                    if (muse::io::File::readFile(tempOggPath, audioData) && !audioData.empty()) {
-                        audioExported = true;
-                    }
+                if (audioRet && QFileInfo(tempOggPath).size() > 0) {
+                    audioExported = true;
                 } else {
-                    LOGW() << "MsreExporter: OGG audio export failed: " << audioRet.toString();
+                    if (!audioRet) {
+                        LOGW() << "MsreExporter: OGG audio export failed: " << audioRet.toString();
+                    }
+                    QFile::remove(tempOggPath);
+                    tempOggGuard.path.clear();
                 }
-
-                QFile::remove(tempOggPath);
             }
         }
 
@@ -321,6 +397,15 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
                 return;
             }
         }
+    }
+
+    // Re-validate score pointer after OGG export / warning nested event loops.
+    score = revalidateScore();
+    if (!score) {
+        QMessageBox::warning(nullptr,
+                             QObject::tr("Exportación cancelada"),
+                             QObject::tr("La partitura fue cerrada o modificada durante la exportación de audio."));
+        return;
     }
 
     // Snapshot pages & build lookup map for note bboxes.
@@ -352,11 +437,16 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
     std::vector<ExportedKeyChange> keyChanges;
     double maxEndMs = 0.0;
 
-    for (const RepeatSegment* rs : rl) {
+    for (size_t rsIdx = 0; rsIdx < rl.size(); ++rsIdx) {
+        const RepeatSegment* rs = rl[rsIdx];
         if (!rs) {
             continue;
         }
         const int tickOffset = rs->utick - rs->tick;
+        // Include trailing rests / final measure length in total duration to stay synced with audio.ogg.
+        const double rsEndMs = rl.utick2utime(rs->utick + rs->len()) * 1000.0;
+        maxEndMs = std::max(maxEndMs, rsEndMs);
+
         for (const Measure* m : rs->measureList()) {
             if (!m) {
                 continue;
@@ -384,11 +474,13 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
                     }
                     const Chord* chord = toChord(el);
                     const int staffIdx = static_cast<int>(tr / VOICES);
+                    const double parentEndMs = rl.utick2utime(startUtick + std::max(1, chord->actualTicks().ticks())) * 1000.0;
 
                     for (const Chord* grace : chord->graceNotes()) {
-                        appendChordNotes(grace, staffIdx, rl, startUtick, startMs, pageIndexMap, notes, maxEndMs);
+                        const double graceAnchor = (grace && grace->isGraceAfter()) ? parentEndMs : -1.0;
+                        appendChordNotes(grace, staffIdx, rl, rsIdx, startUtick, startMs, pageIndexMap, notes, maxEndMs, graceAnchor);
                     }
-                    appendChordNotes(chord, staffIdx, rl, startUtick, startMs, pageIndexMap, notes, maxEndMs);
+                    appendChordNotes(chord, staffIdx, rl, rsIdx, startUtick, startMs, pageIndexMap, notes, maxEndMs);
                 }
             }
         }
@@ -451,45 +543,8 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
     scoreJson[QStringLiteral("measureLines")] = measuresArr;
     scoreJson[QStringLiteral("keyChanges")] = keysArr;
 
-    // Render SVG pages natively via MuseScore's SvgWriter (restoring printing flags afterwards).
-    const bool wasPrinting = score->printing();
-    const bool wasPdfPrinting = MScore::pdfPrinting;
-    const bool wasSvgPrinting = MScore::svgPrinting;
-
-    std::vector<muse::ByteArray> pageSvgs;
-    pageSvgs.reserve(pages.size());
-
-    for (size_t i = 0; i < pages.size(); ++i) {
-        muse::io::Buffer buf;
-        buf.open(muse::io::IODevice::WriteOnly);
-
-        project::INotationWriter::Options opts;
-        opts[project::INotationWriter::OptionKey::PAGE_NUMBER] = muse::Val(static_cast<int>(i));
-        opts[project::INotationWriter::OptionKey::TRANSPARENT_BACKGROUND] = muse::Val(false);
-
-        const muse::Ret svgRet = svgWriter->write(notation, buf, opts);
-        buf.close();
-
-        if (!svgRet || buf.data().empty()) {
-            score->setPrinting(wasPrinting);
-            MScore::pdfPrinting = wasPdfPrinting;
-            MScore::svgPrinting = wasSvgPrinting;
-
-            QMessageBox::critical(
-                nullptr,
-                QObject::tr("Error al exportar"),
-                QObject::tr("No se pudo renderizar la página %1 en formato SVG.").arg(i + 1));
-            return;
-        }
-
-        pageSvgs.push_back(buf.data());
-    }
-
-    score->setPrinting(wasPrinting);
-    MScore::pdfPrinting = wasPdfPrinting;
-    MScore::svgPrinting = wasSvgPrinting;
-
-    // Build manifest.json
+    // Build manifest.json before streaming pages directly into the ZIP.
+    const size_t pageCount = pages.size();
     const LayoutMode lm = score->layoutMode();
     const QString layoutModeStr = (lm == LayoutMode::LINE || lm == LayoutMode::SYSTEM)
                                   ? QStringLiteral("continuous")
@@ -512,34 +567,106 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
     manifest[QStringLiteral("durationMs")] = maxEndMs;
     manifest[QStringLiteral("layoutMode")] = layoutModeStr;
     manifest[QStringLiteral("audioFile")] = audioExported ? QJsonValue(QStringLiteral("audio.ogg")) : QJsonValue(QJsonValue::Null);
-    manifest[QStringLiteral("pageCount")] = static_cast<int>(pageSvgs.size());
+    manifest[QStringLiteral("pageCount")] = static_cast<int>(pageCount);
     manifest[QStringLiteral("preferences")] = prefs;
 
-    // Write ZIP package.
-    muse::ZipWriter zip(savePath);
+    // Write ZIP package atomically to a sibling temp file, streaming each SVG page directly.
+    const QString tempZipPath = savePath + QStringLiteral(".msre_tmp");
+    QFile::remove(tempZipPath);
 
-    const QByteArray manifestBytes = QJsonDocument(manifest).toJson(QJsonDocument::Indented);
-    zip.addFile("manifest.json", muse::ByteArray::fromQByteArrayNoCopy(manifestBytes));
+    bool svgFailed = false;
+    size_t failedPage = 0;
+    bool audioReadFailed = false;
+    bool zipFailed = false;
 
-    const QByteArray scoreBytes = QJsonDocument(scoreJson).toJson(QJsonDocument::Compact);
-    zip.addFile("score.json", muse::ByteArray::fromQByteArrayNoCopy(scoreBytes));
+    const bool wasPrinting = score->printing();
+    const bool wasPdfPrinting = MScore::pdfPrinting;
+    const bool wasSvgPrinting = MScore::svgPrinting;
 
-    for (size_t i = 0; i < pageSvgs.size(); ++i) {
-        const std::string entryName = "score_page_" + std::to_string(i) + ".svg";
-        zip.addFile(entryName, pageSvgs[i]);
+    {
+        muse::ZipWriter zip(tempZipPath);
+
+        const QByteArray manifestBytes = QJsonDocument(manifest).toJson(QJsonDocument::Indented);
+        zip.addFile("manifest.json", muse::ByteArray::fromQByteArrayNoCopy(manifestBytes));
+
+        const QByteArray scoreBytes = QJsonDocument(scoreJson).toJson(QJsonDocument::Compact);
+        zip.addFile("score.json", muse::ByteArray::fromQByteArrayNoCopy(scoreBytes));
+
+        for (size_t i = 0; i < pageCount; ++i) {
+            muse::io::Buffer buf;
+            buf.open(muse::io::IODevice::WriteOnly);
+
+            project::INotationWriter::Options opts;
+            opts[project::INotationWriter::OptionKey::PAGE_NUMBER] = muse::Val(static_cast<int>(i));
+            opts[project::INotationWriter::OptionKey::TRANSPARENT_BACKGROUND] = muse::Val(false);
+
+            const muse::Ret svgRet = svgWriter->write(notation, buf, opts);
+            buf.close();
+
+            if (!svgRet || buf.data().empty()) {
+                svgFailed = true;
+                failedPage = i + 1;
+                break;
+            }
+
+            const std::string entryName = "score_page_" + std::to_string(i) + ".svg";
+            zip.addFile(entryName, buf.data());
+        }
+
+        if (!svgFailed && audioExported) {
+            muse::ByteArray audioData;
+            if (muse::io::File::readFile(tempOggGuard.path, audioData) && !audioData.empty()) {
+                zip.addFile("audio.ogg", audioData);
+            } else {
+                audioReadFailed = true;
+            }
+        }
+
+        zip.close();
+        zipFailed = zip.hasError();
     }
 
-    if (audioExported) {
-        zip.addFile("audio.ogg", audioData);
+    score->setPrinting(wasPrinting);
+    MScore::pdfPrinting = wasPdfPrinting;
+    MScore::svgPrinting = wasSvgPrinting;
+
+    if (svgFailed) {
+        QFile::remove(tempZipPath);
+        QMessageBox::critical(
+            nullptr,
+            QObject::tr("Error al exportar"),
+            QObject::tr("No se pudo renderizar la página %1 en formato SVG.").arg(failedPage));
+        return;
     }
 
-    zip.close();
-
-    if (zip.hasError()) {
+    if (zipFailed || audioReadFailed) {
+        QFile::remove(tempZipPath);
         QMessageBox::critical(
             nullptr,
             QObject::tr("Error al exportar"),
             QObject::tr("No se pudo guardar el archivo .msre en:\n%1").arg(savePath));
+        return;
+    }
+
+    bool replaced = false;
+#ifdef Q_OS_WIN
+    replaced = MoveFileExW(
+        reinterpret_cast<const wchar_t*>(tempZipPath.utf16()),
+        reinterpret_cast<const wchar_t*>(savePath.utf16()),
+        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+    if (QFile::exists(savePath)) {
+        QFile::remove(savePath);
+    }
+    replaced = QFile::rename(tempZipPath, savePath);
+#endif
+
+    if (!replaced) {
+        QFile::remove(tempZipPath);
+        QMessageBox::critical(
+            nullptr,
+            QObject::tr("Error al exportar"),
+            QObject::tr("No se pudo finalizar el archivo .msre en:\n%1").arg(savePath));
         return;
     }
 
@@ -548,7 +675,7 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
         QObject::tr("Exportación completada"),
         QObject::tr("Paquete móvil exportado correctamente:\n%1\n\nPáginas SVG: %2\nNotas: %3\nAudio OGG: %4")
         .arg(savePath)
-        .arg(pageSvgs.size())
+        .arg(pageCount)
         .arg(notes.size())
         .arg(audioExported ? QObject::tr("Incluido") : QObject::tr("No incluido")));
 }
