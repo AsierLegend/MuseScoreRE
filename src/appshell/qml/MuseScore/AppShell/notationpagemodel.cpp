@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "notationpagemodel.h"
+#include "notationscene/internal/re_i18n.h"
 
 #include "internal/applicationuiactions.h"
 #include "dockwindow/idockwindow.h"
@@ -52,6 +53,11 @@ bool NotationPageModel::isBraillePanelVisible() const
 QString NotationPageModel::currentLayoutPreset() const
 {
     return m_currentLayoutPreset;
+}
+
+bool NotationPageModel::isSpanish() const
+{
+    return mu::notation::isSpanishUi();
 }
 
 void NotationPageModel::applyLayoutPreset(const QString& presetId)

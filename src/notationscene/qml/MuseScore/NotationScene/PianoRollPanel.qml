@@ -33,6 +33,8 @@ ColumnLayout {
     property var navigationSection: null
     property int contentNavigationPanelOrderStart: 0
 
+    function t(en, es) { return pianoRollView.isSpanish ? es : en }
+
     spacing: 0
 
     Component.onCompleted: {
@@ -72,9 +74,9 @@ ColumnLayout {
                 Repeater {
                     model: [
                         { label: "Auto", mode: 0 },
-                        { label: "Solfeo", mode: 1 },
-                        { label: "Inglés", mode: 2 },
-                        { label: "Ocultar", mode: 3 }
+                        { label: root.t("Solfège", "Solfeo"), mode: 1 },
+                        { label: root.t("English", "Inglés"), mode: 2 },
+                        { label: root.t("Hide", "Ocultar"), mode: 3 }
                     ]
 
                     delegate: FlatButton {
@@ -101,7 +103,7 @@ ColumnLayout {
                 spacing: 3
 
                 FlatButton {
-                    text: "Izq."
+                    text: root.t("LH", "Izq.")
                     height: 26
                     isNarrow: true
                     minWidth: 0
@@ -175,7 +177,7 @@ ColumnLayout {
                                 height: 22
                                 isNarrow: true
                                 minWidth: 0
-                                text: "Por defecto"
+                                text: root.t("Default", "Por defecto")
                                 transparent: true
                                 onClicked: {
                                     pianoRollView.resetHandColors()
@@ -187,7 +189,7 @@ ColumnLayout {
                 }
 
                 FlatButton {
-                    text: "Der."
+                    text: root.t("RH", "Der.")
                     height: 26
                     isNarrow: true
                     minWidth: 0
@@ -261,7 +263,7 @@ ColumnLayout {
                                 height: 22
                                 isNarrow: true
                                 minWidth: 0
-                                text: "Por defecto"
+                                text: root.t("Default", "Por defecto")
                                 transparent: true
                                 onClicked: {
                                     pianoRollView.resetHandColors()
@@ -284,7 +286,7 @@ ColumnLayout {
                 spacing: 3
 
                 FlatButton {
-                    text: pianoRollView.full88Keys ? "88 teclas" : "Auto rango"
+                    text: pianoRollView.full88Keys ? root.t("88 keys", "88 teclas") : root.t("Auto range", "Auto rango")
                     height: 26
                     isNarrow: true
                     minWidth: 0
@@ -294,7 +296,7 @@ ColumnLayout {
                 }
 
                 FlatButton {
-                    text: "Teclas"
+                    text: root.t("Keys", "Teclas")
                     height: 26
                     isNarrow: true
                     minWidth: 0
@@ -311,13 +313,13 @@ ColumnLayout {
                     width: implicitWidth
 
                     readonly property var model: [
-                        { label: "Sin efectos", value: 0 },
-                        { label: "Chispas", value: 1 },
-                        { label: "Brillo", value: 2 },
-                        { label: "Humo", value: 3 },
-                        { label: "Ondas", value: 4 },
-                        { label: "Brasas", value: 5 },
-                        { label: "Estallido", value: 6 }
+                        { label: root.t("No effects", "Sin efectos"), value: 0 },
+                        { label: root.t("Sparks", "Chispas"), value: 1 },
+                        { label: root.t("Glow", "Brillo"), value: 2 },
+                        { label: root.t("Smoke", "Humo"), value: 3 },
+                        { label: root.t("Ripples", "Ondas"), value: 4 },
+                        { label: root.t("Embers", "Brasas"), value: 5 },
+                        { label: root.t("Burst", "Estallido"), value: 6 }
                     ]
                     readonly property int currentIndex: Math.max(0, Math.min(model.length - 1, pianoRollView.particleEffect))
                     readonly property bool isOpened: particlePopup.opened
@@ -378,7 +380,9 @@ ColumnLayout {
 
                         contentItem: Column {
                             width: particlePopup.width
-                            spacing: 0
+                            function t(en, es) { return pianoRollView.isSpanish ? es : en }
+
+    spacing: 0
 
                             Repeater {
                                 model: particleDropdown.model
@@ -515,7 +519,9 @@ ColumnLayout {
 
                     contentItem: Column {
                         width: partPopup.width
-                        spacing: 0
+                        function t(en, es) { return pianoRollView.isSpanish ? es : en }
+
+    spacing: 0
 
                         Repeater {
                             model: partDropdown.model
@@ -569,7 +575,7 @@ ColumnLayout {
 
                 StyledTextLabel {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Anticipación: " + pianoRollView.lookaheadSeconds.toFixed(1) + " s"
+                    text: root.t("Lookahead: ", "Anticipación: ") + pianoRollView.lookaheadSeconds.toFixed(1) + " s"
                     font: ui.theme.bodyFont
                     opacity: 0.78
                 }

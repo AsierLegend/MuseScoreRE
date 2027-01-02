@@ -74,6 +74,7 @@
 #include "playback/iplaybackcontroller.h"
 
 #include "notationactioncontroller.h"
+#include "re_i18n.h"
 #include "log.h"
 
 namespace mu::notation::videoexport_detail {
@@ -2792,24 +2793,24 @@ void VideoExporter::startExport(INotationPtr notation,
     cleanupTempAudio();
 
     if (!notation || !notation->elements()) {
-        emit finished(false, QObject::tr("No hay ninguna partitura abierta."));
+        emit finished(false, reTr("No score is currently open.", "No hay ninguna partitura abierta."));
         return;
     }
     mu::engraving::Score* score = notation->elements()->msScore();
     if (!score || score->nstaves() == 0) {
-        emit finished(false, QObject::tr("La partitura no contiene pentagramas para exportar."));
+        emit finished(false, reTr("The score has no staves to export.", "La partitura no contiene pentagramas para exportar."));
         return;
     }
     if (settings.ffmpegPath.isEmpty() || !QFileInfo::exists(settings.ffmpegPath)) {
-        emit finished(false, QObject::tr("No se encontró ffmpeg. Selecciona la ruta de ffmpeg.exe."));
+        emit finished(false, reTr("ffmpeg was not found. Select the path to ffmpeg.exe.", "No se encontró ffmpeg. Selecciona la ruta de ffmpeg.exe."));
         return;
     }
     if (settings.outputPath.isEmpty()) {
-        emit finished(false, QObject::tr("Selecciona un archivo de salida (.mp4)."));
+        emit finished(false, reTr("Select an output file (.mp4 or .mkv).", "Selecciona un archivo de salida (.mp4 o .mkv)."));
         return;
     }
     if (settings.layoutMode != 2 && !renderer) {
-        emit finished(false, QObject::tr("El renderizador de partituras no está disponible."));
+        emit finished(false, reTr("Score renderer is unavailable.", "El renderizador de partituras no está disponible."));
         return;
     }
 
@@ -2901,7 +2902,7 @@ void VideoExporter::startExport(INotationPtr notation,
     // ---- PHASE A (GUI Thread): Audio export + Immutable Score Snapshot + Tile Pre-render ----
 
     // 1. Export native MuseScore audio to temp WAV (or OGG fallback)
-    emit progressChanged(0.02, QObject::tr("Exportando audio de la partitura..."));
+    emit progressChanged(0.02, reTr("Exporting score audio...", "Exportando audio de la partitura..."));
     QCoreApplication::processEvents();
 
     if (writers) {
@@ -2986,11 +2987,11 @@ void VideoExporter::startExport(INotationPtr notation,
     if (m_cancelFlag->load()) {
         cleanupTempAudio();
         m_running.store(false);
-        emit finished(false, QObject::tr("Exportación cancelada."));
+        emit finished(false, reTr("Export canceled.", "Exportación cancelada."));
         return;
     }
 
-    emit progressChanged(0.08, QObject::tr("Analizando partitura y notas..."));
+    emit progressChanged(0.08, reTr("Analyzing score and notes...", "Analizando partitura y notas..."));
     QCoreApplication::processEvents();
 
     // RAII guard to restore score layout mode, part visibility, printing & visibility flags unconditionally
@@ -3487,7 +3488,7 @@ void VideoExporter::startExport(INotationPtr notation,
                 if (m_cancelFlag->load()) {
                     cleanupTempAudio();
                     m_running.store(false);
-                    emit finished(false, QObject::tr("Exportación cancelada."));
+                    emit finished(false, reTr("Export canceled.", "Exportación cancelada."));
                     return;
                 }
 
@@ -3535,7 +3536,7 @@ void VideoExporter::startExport(INotationPtr notation,
                 snapshot->continuousTiles.push_back(std::move(ct));
 
                 const double p = 0.10 + 0.15 * double(ti + 1) / double(std::max(1, tileCount));
-                emit progressChanged(p, QObject::tr("Renderizando partitura (%1/%2)...").arg(ti + 1).arg(tileCount));
+                emit progressChanged(p, reTr("Rendering score (%1/%2)...", "Renderizando partitura (%1/%2)...").arg(ti + 1).arg(tileCount));
                 QCoreApplication::processEvents();
             }
         } else {
@@ -3550,7 +3551,7 @@ void VideoExporter::startExport(INotationPtr notation,
                 if (m_cancelFlag->load()) {
                     cleanupTempAudio();
                     m_running.store(false);
-                    emit finished(false, QObject::tr("Exportación cancelada."));
+                    emit finished(false, reTr("Export canceled.", "Exportación cancelada."));
                     return;
                 }
 
@@ -3597,7 +3598,7 @@ void VideoExporter::startExport(INotationPtr notation,
                 snapshot->pages.push_back(std::move(rp));
 
                 const double p = 0.10 + 0.15 * double(pi + 1) / double(std::max(1, pageCount));
-                emit progressChanged(p, QObject::tr("Renderizando página %1/%2...").arg(pi + 1).arg(pageCount));
+                emit progressChanged(p, reTr("Rendering page %1/%2...", "Renderizando página %1/%2...").arg(pi + 1).arg(pageCount));
                 QCoreApplication::processEvents();
             }
         }
@@ -3638,7 +3639,7 @@ void VideoExporter::startExport(INotationPtr notation,
             const QStringList args = buildFfmpegArgs(settings, tempAudioCopy, totalVideoSec, encoderName);
             ffmpeg.start(settings.ffmpegPath, args);
             if (!ffmpeg.waitForStarted(5000)) {
-                errOut = QObject::tr("No se pudo iniciar ffmpeg: %1").arg(ffmpeg.errorString());
+                errOut = reTr("Could not start ffmpeg: %1", "No se pudo iniciar ffmpeg: %1").arg(ffmpeg.errorString());
                 return false;
             }
 
@@ -3849,7 +3850,7 @@ void VideoExporter::startExport(INotationPtr notation,
             for (int batchStart = 0; batchStart < totalFrames; batchStart += batchSize) {
                 if (cancelFlag->load()) {
                     abortFfmpeg();
-                    errOut = QObject::tr("Exportación cancelada.");
+                    errOut = reTr("Export canceled.", "Exportación cancelada.");
                     return false;
                 }
 
@@ -3872,7 +3873,7 @@ void VideoExporter::startExport(INotationPtr notation,
                 for (int k = 0; k < count; ++k) {
                     if (cancelFlag->load()) {
                         abortFfmpeg();
-                        errOut = QObject::tr("Exportación cancelada.");
+                        errOut = reTr("Export canceled.", "Exportación cancelada.");
                         return false;
                     }
 
@@ -3888,7 +3889,7 @@ void VideoExporter::startExport(INotationPtr notation,
                     while (writeOk && ffmpeg.bytesToWrite() > flushThreshold) {
                         if (cancelFlag->load()) {
                             abortFfmpeg();
-                            errOut = QObject::tr("Exportación cancelada.");
+                            errOut = reTr("Export canceled.", "Exportación cancelada.");
                             return false;
                         }
                         drainStderr();
@@ -3914,7 +3915,7 @@ void VideoExporter::startExport(INotationPtr notation,
                         const QString stderrTxt = QString::fromUtf8(stderrBuf).trimmed();
                         canFallback = isGpuInitFailure(f, stderrTxt);
                         errOut = stderrTxt.isEmpty()
-                            ? QObject::tr("Error escribiendo fotograma %1 a ffmpeg.").arg(f)
+                            ? reTr("Error writing frame %1 to ffmpeg.", "Error escribiendo fotograma %1 a ffmpeg.").arg(f)
                             : stderrTxt;
                         return false;
                     }
@@ -3928,7 +3929,7 @@ void VideoExporter::startExport(INotationPtr notation,
                     const double elapsedSec = std::max(0.1, double(encodeTimer.elapsed()) / 1000.0);
                     const double fpsActual = double(lastF + 1) / elapsedSec;
                     const int etaSec = (fpsActual > 0.1) ? qRound(double(totalFrames - lastF - 1) / fpsActual) : 0;
-                    const QString status = QObject::tr("Codificando vídeo (%1 · %2/%3 fotogramas · %4 fps · ~%5s)...")
+                    const QString status = reTr("Encoding video (%1 · %2/%3 frames · %4 fps · ~%5s)...", "Codificando vídeo (%1 · %2/%3 fotogramas · %4 fps · ~%5s)...")
                         .arg(encoderName)
                         .arg(lastF + 1)
                         .arg(totalFrames)
@@ -3948,7 +3949,7 @@ void VideoExporter::startExport(INotationPtr notation,
             if (selfGuard) {
                 QMetaObject::invokeMethod(selfGuard, [selfGuard, containerExt]() {
                     if (selfGuard) {
-                        emit selfGuard->progressChanged(0.98, QObject::tr("Finalizando archivo %1...").arg(containerExt));
+                        emit selfGuard->progressChanged(0.98, reTr("Finalizing %1 file...", "Finalizando archivo %1...").arg(containerExt));
                     }
                 }, Qt::QueuedConnection);
             }
@@ -3958,7 +3959,7 @@ void VideoExporter::startExport(INotationPtr notation,
                 drainStderr();
                 if (cancelFlag->load()) {
                     abortFfmpeg();
-                    errOut = QObject::tr("Exportación cancelada.");
+                    errOut = reTr("Export canceled.", "Exportación cancelada.");
                     return false;
                 }
             }
@@ -3968,7 +3969,7 @@ void VideoExporter::startExport(INotationPtr notation,
                 const QString stderrTxt = QString::fromUtf8(stderrBuf).trimmed();
                 canFallback = isGpuInitFailure(totalFrames, stderrTxt);
                 errOut = stderrTxt.isEmpty()
-                    ? QObject::tr("ffmpeg terminó con código %1.").arg(ffmpeg.exitCode())
+                    ? reTr("ffmpeg exited with code %1.", "ffmpeg terminó con código %1.").arg(ffmpeg.exitCode())
                     : stderrTxt;
                 return false;
             }
@@ -3987,7 +3988,7 @@ void VideoExporter::startExport(INotationPtr notation,
             if (selfGuard) {
                 QMetaObject::invokeMethod(selfGuard, [selfGuard, cpuFallbackEncoder]() {
                     if (selfGuard) {
-                        emit selfGuard->progressChanged(0.25, QObject::tr("Codificador GPU no disponible, reintentando con CPU (%1)...").arg(cpuFallbackEncoder));
+                        emit selfGuard->progressChanged(0.25, reTr("GPU encoder unavailable, retrying with CPU (%1)...", "Codificador GPU no disponible, reintentando con CPU (%1)...").arg(cpuFallbackEncoder));
                     }
                 }, Qt::QueuedConnection);
             }
@@ -4004,7 +4005,7 @@ void VideoExporter::startExport(INotationPtr notation,
                 selfGuard->cleanupTempAudio();
                 selfGuard->m_running.store(false);
                 if (ok) {
-                    emit selfGuard->progressChanged(1.0, QObject::tr("¡Exportación completada!"));
+                    emit selfGuard->progressChanged(1.0, reTr("Export complete!", "¡Exportación completada!"));
                 }
                 emit selfGuard->finished(ok, finalMsg);
             }, Qt::QueuedConnection);

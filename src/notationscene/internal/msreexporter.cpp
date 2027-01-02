@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "msreexporter.h"
+#include "re_i18n.h"
 
 #include <algorithm>
 #include <cmath>
@@ -250,16 +251,16 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
 
     if (!notation || !notation->elements()) {
         QMessageBox::warning(nullptr,
-                             QObject::tr("Exportar paquete móvil (.msre)"),
-                             QObject::tr("No hay ninguna partitura abierta."));
+                             reTr("Export mobile package (.msre)", "Exportar paquete móvil (.msre)"),
+                             reTr("No score is currently open.", "No hay ninguna partitura abierta."));
         return;
     }
 
     Score* originalScore = notation->elements()->msScore();
     if (!originalScore || originalScore->nstaves() == 0) {
         QMessageBox::warning(nullptr,
-                             QObject::tr("Exportar paquete móvil (.msre)"),
-                             QObject::tr("La partitura no contiene pentagramas para exportar."));
+                             reTr("Export mobile package (.msre)", "Exportar paquete móvil (.msre)"),
+                             reTr("The score has no staves to export.", "La partitura no contiene pentagramas para exportar."));
         return;
     }
 
@@ -278,16 +279,16 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
 
     if (!writers) {
         QMessageBox::warning(nullptr,
-                             QObject::tr("Exportar paquete móvil (.msre)"),
-                             QObject::tr("No se pudo acceder al registro de exportadores de MuseScore."));
+                             reTr("Export mobile package (.msre)", "Exportar paquete móvil (.msre)"),
+                             reTr("Could not access MuseScore's exporter registry.", "No se pudo acceder al registro de exportadores de MuseScore."));
         return;
     }
 
     auto svgWriter = writers->writer("svg");
     if (!svgWriter) {
         QMessageBox::warning(nullptr,
-                             QObject::tr("Exportar paquete móvil (.msre)"),
-                             QObject::tr("El exportador SVG no está disponible."));
+                             reTr("Export mobile package (.msre)", "Exportar paquete móvil (.msre)"),
+                             reTr("SVG exporter is unavailable.", "El exportador SVG no está disponible."));
         return;
     }
 
@@ -296,7 +297,7 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
         title = score->name().toQString().trimmed();
     }
     if (title.isEmpty()) {
-        title = QObject::tr("Sin título");
+        title = reTr("Untitled", "Sin título");
     }
     const QString composer = score->metaTag(u"composer").toQString().trimmed();
 
@@ -305,9 +306,9 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
 
     QString savePath = QFileDialog::getSaveFileName(
         nullptr,
-        QObject::tr("Exportar paquete móvil (.msre)"),
+        reTr("Export mobile package (.msre)", "Exportar paquete móvil (.msre)"),
         defaultPath,
-        QObject::tr("Paquete MuseScoreRE (*.msre)"));
+        reTr("MuseScoreRE package (*.msre)", "Paquete MuseScoreRE (*.msre)"));
 
     if (savePath.isEmpty()) {
         return;
@@ -319,16 +320,16 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
     score = revalidateScore();
     if (!score) {
         QMessageBox::warning(nullptr,
-                             QObject::tr("Exportación cancelada"),
-                             QObject::tr("La partitura fue cerrada o modificada antes de iniciar la exportación."));
+                             reTr("Export canceled", "Exportación cancelada"),
+                             reTr("The score was closed or modified before starting the export.", "La partitura fue cerrada o modificada antes de iniciar la exportación."));
         return;
     }
 
     const QMessageBox::StandardButton audioChoice = QMessageBox::question(
         nullptr,
-        QObject::tr("Incluir audio"),
-        QObject::tr("¿Deseas exportar e incluir el audio OGG de la partitura en el paquete móvil?\n\n"
-                    "Recomendado para reproducir con sonido real en MuseScoreRE Player (Android)."),
+        reTr("Include audio", "Incluir audio"),
+        reTr("Do you want to export and include the score OGG audio in the mobile package?\n\nRecommended for real-sound playback in MuseScoreRE Player (Android).",
+             "¿Deseas exportar e incluir el audio OGG de la partitura en el paquete móvil?\n\nRecomendado para reproducir con sonido real en MuseScoreRE Player (Android)."),
         QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel,
         QMessageBox::Yes);
 
@@ -339,8 +340,8 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
     score = revalidateScore();
     if (!score) {
         QMessageBox::warning(nullptr,
-                             QObject::tr("Exportación cancelada"),
-                             QObject::tr("La partitura fue cerrada o modificada antes de iniciar la exportación."));
+                             reTr("Export canceled", "Exportación cancelada"),
+                             reTr("The score was closed or modified before starting the export.", "La partitura fue cerrada o modificada antes de iniciar la exportación."));
         return;
     }
 
@@ -389,8 +390,8 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
         if (!audioExported) {
             const auto cont = QMessageBox::warning(
                 nullptr,
-                QObject::tr("Audio no disponible"),
-                QObject::tr("No se pudo exportar el audio OGG. ¿Deseas continuar creando el paquete .msre sin audio?"),
+                reTr("Audio unavailable", "Audio no disponible"),
+                reTr("Could not export OGG audio. Continue creating the .msre package without audio?", "No se pudo exportar el audio OGG. ¿Deseas continuar creando el paquete .msre sin audio?"),
                 QMessageBox::Yes | QMessageBox::No,
                 QMessageBox::Yes);
             if (cont != QMessageBox::Yes) {
@@ -403,8 +404,8 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
     score = revalidateScore();
     if (!score) {
         QMessageBox::warning(nullptr,
-                             QObject::tr("Exportación cancelada"),
-                             QObject::tr("La partitura fue cerrada o modificada durante la exportación de audio."));
+                             reTr("Export canceled", "Exportación cancelada"),
+                             reTr("The score was closed or modified during audio export.", "La partitura fue cerrada o modificada durante la exportación de audio."));
         return;
     }
 
@@ -634,8 +635,8 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
         QFile::remove(tempZipPath);
         QMessageBox::critical(
             nullptr,
-            QObject::tr("Error al exportar"),
-            QObject::tr("No se pudo renderizar la página %1 en formato SVG.").arg(failedPage));
+            reTr("Export error", "Error al exportar"),
+            reTr("Could not render page %1 as SVG.", "No se pudo renderizar la página %1 en formato SVG.").arg(failedPage));
         return;
     }
 
@@ -643,8 +644,8 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
         QFile::remove(tempZipPath);
         QMessageBox::critical(
             nullptr,
-            QObject::tr("Error al exportar"),
-            QObject::tr("No se pudo guardar el archivo .msre en:\n%1").arg(savePath));
+            reTr("Export error", "Error al exportar"),
+            reTr("Could not save .msre file to:\n%1", "No se pudo guardar el archivo .msre en:\n%1").arg(savePath));
         return;
     }
 
@@ -665,17 +666,17 @@ void MsreExporter::exportInteractive(INotationPtr notation, project::INotationWr
         QFile::remove(tempZipPath);
         QMessageBox::critical(
             nullptr,
-            QObject::tr("Error al exportar"),
-            QObject::tr("No se pudo finalizar el archivo .msre en:\n%1").arg(savePath));
+            reTr("Export error", "Error al exportar"),
+            reTr("Could not finalize .msre file at:\n%1", "No se pudo finalizar el archivo .msre en:\n%1").arg(savePath));
         return;
     }
 
     QMessageBox::information(
         nullptr,
-        QObject::tr("Exportación completada"),
-        QObject::tr("Paquete móvil exportado correctamente:\n%1\n\nPáginas SVG: %2\nNotas: %3\nAudio OGG: %4")
+        reTr("Export complete", "Exportación completada"),
+        reTr("Mobile package exported successfully:\n%1\n\nSVG pages: %2\nNotes: %3\nOGG audio: %4", "Paquete móvil exportado correctamente:\n%1\n\nPáginas SVG: %2\nNotas: %3\nAudio OGG: %4")
         .arg(savePath)
         .arg(pageCount)
         .arg(notes.size())
-        .arg(audioExported ? QObject::tr("Incluido") : QObject::tr("No incluido")));
+        .arg(audioExported ? reTr("Included", "Incluido") : reTr("Not included", "No incluido")));
 }

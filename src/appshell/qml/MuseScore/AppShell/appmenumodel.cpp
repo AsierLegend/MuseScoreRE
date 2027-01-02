@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "appmenumodel.h"
+#include "notationscene/internal/re_i18n.h"
 
 #include "types/translatablestring.h"
 
@@ -422,7 +423,7 @@ MenuItem* AppMenuModel::makeToolsMenu()
         makeMenuItem("copy-lyrics-to-clipboard"),
         makeMenuItem("del-empty-measures"),
         makeSeparator(),
-        makeMenu(TranslatableString("appshell/menu/tools", "Etiquetas redondeadas"),
+        makeMenu(mu::notation::reTrc("appshell/menu/tools", "Rounded labels", "Etiquetas redondeadas"),
                  MenuItemList {
                      makeMenuItem("toggle-solfege-rounded-labels"),
                      makeMenuItem("toggle-pitchname-rounded-labels"),
@@ -430,7 +431,7 @@ MenuItem* AppMenuModel::makeToolsMenu()
                      makeMenuItem("reset-notehead-scheme-normal"),
                  },
                  "menu-rounded-labels"),
-        makeMenu(TranslatableString("appshell/menu/tools", "Acordes automáticos"),
+        makeMenu(mu::notation::reTrc("appshell/menu/tools", "Auto chords", "Acordes automáticos"),
                  MenuItemList {
                      makeMenuItem("predict-chords"),
                      makeMenuItem("predict-chords-only"),

@@ -304,11 +304,11 @@ DockPage {
                     width: implicitWidth
 
                     readonly property var model: [
-                        { "text": qsTrc("appshell", "Edición clásica"), "value": "classic" },
-                        { "text": qsTrc("appshell", "Estudio / Lectura"), "value": "study" },
-                        { "text": qsTrc("appshell", "Práctica / Cascada"), "value": "practice" },
-                        { "text": qsTrc("appshell", "Mezcla y sonido"), "value": "mixing" },
-                        { "text": qsTrc("appshell", "Pantalla limpia"), "value": "clean" }
+                        { "text": root.pageModel.isSpanish ? "Edición clásica" : "Classic editing", "value": "classic" },
+                        { "text": root.pageModel.isSpanish ? "Estudio / Lectura" : "Study / Reading", "value": "study" },
+                        { "text": root.pageModel.isSpanish ? "Práctica / Cascada" : "Practice / Falling notes", "value": "practice" },
+                        { "text": root.pageModel.isSpanish ? "Mezcla y sonido" : "Mixing & sound", "value": "mixing" },
+                        { "text": root.pageModel.isSpanish ? "Pantalla limpia" : "Clean view", "value": "clean" }
                     ]
                     readonly property int currentIndex: {
                         for (let i = 0; i < model.length; ++i) {
@@ -646,7 +646,7 @@ DockPage {
             id: pianoRollPanel
 
             objectName: root.pageModel.pianoRollPanelName()
-            title: qsTrc("appshell", "Piano Roll (cascada)")
+            title: root.pageModel.isSpanish ? "Piano Roll (cascada)" : "Piano Roll (falling notes)"
 
             height: 320
             minimumHeight: 160

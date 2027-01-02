@@ -45,6 +45,7 @@ class NotationPageModel : public QObject, public muse::Contextable, public muse:
     Q_PROPERTY(bool isNavigatorVisible READ isNavigatorVisible NOTIFY isNavigatorVisibleChanged)
     Q_PROPERTY(bool isBraillePanelVisible READ isBraillePanelVisible NOTIFY isBraillePanelVisibleChanged)
     Q_PROPERTY(QString currentLayoutPreset READ currentLayoutPreset NOTIFY currentLayoutPresetChanged)
+    Q_PROPERTY(bool isSpanish READ isSpanish CONSTANT)
 
     QML_ELEMENT
 
@@ -63,6 +64,7 @@ public:
     bool isNavigatorVisible() const;
     bool isBraillePanelVisible() const;
     QString currentLayoutPreset() const;
+    bool isSpanish() const;
 
     Q_INVOKABLE void init();
     Q_INVOKABLE void applyLayoutPreset(const QString& presetId);

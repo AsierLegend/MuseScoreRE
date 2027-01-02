@@ -40,6 +40,7 @@
 #include "engraving/dom/chord.h"
 #include "engraving/dom/measure.h"
 #include "engraving/dom/note.h"
+#include "engraving/dom/part.h"
 #include "engraving/dom/repeatlist.h"
 #include "engraving/dom/score.h"
 #include "engraving/dom/segment.h"
@@ -1262,7 +1263,27 @@ void AbstractNotationPaintView::paint(QPainter* qp)
                             if (chord->isGrace()) {
                                 continue;
                             }
-                            const bool isRight = (tr / mu::engraving::VOICES) == 0;
+                            const int sIdx = static_cast<int>(tr / mu::engraving::VOICES);
+                            bool isRight = (sIdx == 0);
+                            if (const mu::engraving::Staff* st = score->staff(static_cast<mu::engraving::staff_idx_t>(sIdx))) {
+                                if (const mu::engraving::Part* pt = st->part()) {
+                                    const auto& ptStaves = pt->staves();
+                                    if (ptStaves.size() == 1) {
+                                        const mu::engraving::ClefType ct = st->defaultClefType().concertClef;
+                                        isRight = !(ct == mu::engraving::ClefType::F
+                                                    || ct == mu::engraving::ClefType::F15_MB
+                                                    || ct == mu::engraving::ClefType::F8_VB
+                                                    || ct == mu::engraving::ClefType::F_8VA
+                                                    || ct == mu::engraving::ClefType::F_15MA
+                                                    || ct == mu::engraving::ClefType::F_B
+                                                    || ct == mu::engraving::ClefType::F_C
+                                                    || ct == mu::engraving::ClefType::F_F18C
+                                                    || ct == mu::engraving::ClefType::F_19C);
+                                    } else if (!ptStaves.empty() && ptStaves.front()) {
+                                        isRight = (st == ptStaves.front());
+                                    }
+                                }
+                            }
                             const QColor baseCol = isRight ? accent : leftColor;
 
                             const auto& gBefore = chord->graceNotesBefore();

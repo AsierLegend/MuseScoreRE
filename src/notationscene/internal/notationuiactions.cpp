@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "notationuiactions.h"
+#include "re_i18n.h"
 
 #include <unordered_map>
 
@@ -527,70 +528,70 @@ const UiActionList NotationUiActions::s_actions = {
     UiAction("toggle-solfege-rounded-labels",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_OPENED,
-             TranslatableString("action", "Solfeo fijo (do, re, mi, fa, sol, la, si)"),
-             TranslatableString("action", "Activar o desactivar etiquetas de solfeo en toda la partitura")
+             reTrc("action", "Fixed-do Solfège (do, re, mi, fa, sol, la, si)", "Solfeo fijo (do, re, mi, fa, sol, la, si)"),
+             reTrc("action", "Toggle solfège labels on the entire score", "Activar o desactivar etiquetas de solfeo en toda la partitura")
              ),
     UiAction("toggle-pitchname-rounded-labels",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_OPENED,
-             TranslatableString("action", "Notación inglesa (A, B, C, D, E, F, G)"),
-             TranslatableString("action", "Activar o desactivar etiquetas en notación inglesa en toda la partitura")
+             reTrc("action", "English pitch names (A, B, C, D, E, F, G)", "Notación inglesa (A, B, C, D, E, F, G)"),
+             reTrc("action", "Toggle English pitch-name labels on the entire score", "Activar o desactivar etiquetas en notación inglesa en toda la partitura")
              ),
     UiAction("reset-notehead-scheme-normal",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_OPENED,
-             TranslatableString("action", "Cabezas de nota normales"),
-             TranslatableString("action", "Restablecer cabezas de nota normales en toda la partitura")
+             reTrc("action", "Normal noteheads", "Cabezas de nota normales"),
+             reTrc("action", "Reset noteheads to normal on the entire score", "Restablecer cabezas de nota normales en toda la partitura")
              ),
     UiAction("predict-chords",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_OPENED,
-             TranslatableString("action", "Predecir acordes y funciones"),
-             TranslatableString("action", "Predecir e insertar acordes y funciones tonales sobre el pentagrama superior")
+             reTrc("action", "Predict chords and functions", "Predecir acordes y funciones"),
+             reTrc("action", "Predict and insert chords and tonal functions above the top staff", "Predecir e insertar acordes y funciones tonales sobre el pentagrama superior")
              ),
     UiAction("predict-chords-only",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_OPENED,
-             TranslatableString("action", "Predecir solo acordes"),
-             TranslatableString("action", "Predecir e insertar solo símbolos de acorde sobre el pentagrama superior")
+             reTrc("action", "Predict chords only", "Predecir solo acordes"),
+             reTrc("action", "Predict and insert chord symbols only above the top staff", "Predecir e insertar solo símbolos de acorde sobre el pentagrama superior")
              ),
     UiAction("predict-functions-only",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_OPENED,
-             TranslatableString("action", "Predecir solo funciones tonales"),
-             TranslatableString("action", "Predecir e insertar solo funciones tonales (números romanos) sobre el pentagrama superior")
+             reTrc("action", "Predict tonal functions only", "Predecir solo funciones tonales"),
+             reTrc("action", "Predict and insert tonal functions (Roman numerals) only above the top staff", "Predecir e insertar solo funciones tonales (números romanos) sobre el pentagrama superior")
              ),
     UiAction("toggle-chord-inversions",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_OPENED,
-             TranslatableString("action", "Incluir inversiones"),
+             reTrc("action", "Include inversions", "Incluir inversiones"),
              TranslatableString("action", "Incluir bajos invertidos (/bajo) y cifrado barroco (6, 6/4, 6/5, 4/3, 4/2)"),
              Checkable::Yes
              ),
     UiAction("clear-chords",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_OPENED,
-             TranslatableString("action", "Borrar acordes y funciones"),
-             TranslatableString("action", "Eliminar los símbolos de acorde y funciones tonales del pentagrama superior")
+             reTrc("action", "Clear chords and functions", "Borrar acordes y funciones"),
+             reTrc("action", "Remove chord symbols and tonal functions from the top staff", "Eliminar los símbolos de acorde y funciones tonales del pentagrama superior")
              ),
     UiAction("toggle-score-note-highlight",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_OPENED,
-             TranslatableString("action", "Iluminar notas activas"),
-             TranslatableString("action", "Resaltar en la partitura las notas que suenan durante la reproducción"),
+             reTrc("action", "Highlight active notes", "Iluminar notas activas"),
+             reTrc("action", "Highlight currently playing notes on the score", "Resaltar en la partitura las notas que suenan durante la reproducción"),
              Checkable::Yes
              ),
     UiAction("export-msre-package",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_OPENED,
-             TranslatableString("action", "Exportar paquete móvil (.msre)..."),
-             TranslatableString("action", "Exportar la partitura como paquete móvil .msre para MuseScoreRE Player")
+             reTrc("action", "Export mobile package (.msre)...", "Exportar paquete móvil (.msre)..."),
+             reTrc("action", "Export score as a mobile .msre package for MuseScoreRE Player", "Exportar la partitura como paquete móvil .msre para MuseScoreRE Player")
              ),
     UiAction("export-video-pianoroll",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_OPENED,
-             TranslatableString("action", "Exportar vídeo (Partitura + Piano Roll)..."),
-             TranslatableString("action", "Exportar un vídeo MP4 con la partitura sincronizada y el Piano Roll")
+             reTrc("action", "Export video (Score + Piano Roll)...", "Exportar vídeo (Partitura + Piano Roll)..."),
+             reTrc("action", "Export a video with the synchronized score and Piano Roll", "Exportar un vídeo con la partitura sincronizada y el Piano Roll")
              ),
     UiAction("parts",
              mu::context::UiCtxProjectOpened,

@@ -213,10 +213,14 @@ StyledDialogView {
         }
     }
 
-    title: qsTrc("notation", "Exportar vídeo (Partitura + Piano Roll)")
+    function t(en, es) {
+        return exportModel.isSpanish ? es : en
+    }
 
-    contentWidth: 700
-    contentHeight: 740
+    title: root.t("Export video (Score + Piano Roll)", "Exportar vídeo (Partitura + Piano Roll)")
+
+    contentWidth: 780
+    contentHeight: 900
     margins: 14
 
     modal: true
@@ -277,14 +281,14 @@ StyledDialogView {
 
             StyledTextLabel {
                 Layout.fillWidth: true
-                text: qsTrc("notation", "Exportar vídeo (Partitura + Piano Roll)")
+                text: root.t("Export video (Score + Piano Roll)", "Exportar vídeo (Partitura + Piano Roll)")
                 font: ui.theme.largeBodyBoldFont
                 horizontalAlignment: Text.AlignLeft
             }
 
             StyledTextLabel {
                 Layout.fillWidth: true
-                text: qsTrc("notation", "Renderiza la partitura sincronizada con el Piano Roll y audio en un archivo %1.")
+                text: root.t("Render synchronized score, Piano Roll and audio into a %1 file.", "Renderiza la partitura sincronizada con el Piano Roll y audio en un archivo %1.")
                       .arg(exportModel.containerIndex === 1 ? "MKV" : "MP4")
                 font: ui.theme.bodyFont
                 opacity: 0.75
@@ -316,13 +320,13 @@ StyledDialogView {
 
                 StyledTextLabel {
                     Layout.fillWidth: true
-                    text: qsTrc("notation", "No se ha encontrado FFmpeg en el sistema. Selecciona el ejecutable ffmpeg para poder exportar vídeo.")
+                    text: root.t("FFmpeg was not found on your system. Select the ffmpeg executable to export video.", "No se ha encontrado FFmpeg en el sistema. Selecciona el ejecutable ffmpeg para poder exportar vídeo.")
                     horizontalAlignment: Text.AlignLeft
                     wrapMode: Text.WordWrap
                 }
 
                 FlatButton {
-                    text: qsTrc("notation", "Buscar ffmpeg...")
+                    text: root.t("Locate ffmpeg...", "Buscar ffmpeg...")
                     minWidth: 0
                     enabled: !exportModel.isExporting
                     onClicked: exportModel.browseFfmpegPath()
@@ -373,7 +377,7 @@ StyledDialogView {
                         spacing: 8
 
                         StyledTextLabel {
-                            text: qsTrc("notation", "Vídeo y codificación")
+                            text: root.t("Video and encoding", "Vídeo y codificación")
                             font: ui.theme.bodyBoldFont
                             horizontalAlignment: Text.AlignLeft
                         }
@@ -386,15 +390,15 @@ StyledDialogView {
                                 Layout.fillWidth: true
                                 currentText: exportModel.outputPath
                                 hint: exportModel.containerIndex === 1
-                                      ? qsTrc("notation", "Ruta del archivo de salida (.mkv)")
-                                      : qsTrc("notation", "Ruta del archivo de salida (.mp4)")
+                                      ? root.t("Output file path (.mkv)", "Ruta del archivo de salida (.mkv)")
+                                      : root.t("Output file path (.mp4)", "Ruta del archivo de salida (.mp4)")
                                 onTextEdited: function(newTextValue) {
                                     exportModel.outputPath = newTextValue
                                 }
                             }
 
                             FlatButton {
-                                text: qsTrc("notation", "Examinar...")
+                                text: root.t("Browse...", "Examinar...")
                                 minWidth: 104
                                 onClicked: exportModel.browseOutputPath()
                             }
@@ -410,19 +414,19 @@ StyledDialogView {
                                 spacing: 4
 
                                 StyledTextLabel {
-                                    text: qsTrc("notation", "Relación de aspecto")
+                                    text: root.t("Aspect ratio", "Relación de aspecto")
                                     horizontalAlignment: Text.AlignLeft
                                 }
 
                                 NativeDropdown {
                                     Layout.fillWidth: true
                                     model: [
-                                        { text: "16:9 (YouTube / Monitor)", value: 0 },
-                                        { text: "9:16 (Shorts / Reels)", value: 1 },
-                                        { text: "4:5 (Instagram)", value: 2 },
-                                        { text: "1:1 (Cuadrado)", value: 3 },
-                                        { text: "4:3 (Clásico)", value: 4 },
-                                        { text: "21:9 (Ultrapanorámico)", value: 5 }
+                                        { text: root.t("16:9 (YouTube / Monitor)", "16:9 (YouTube / Monitor)"), value: 0 },
+                                        { text: root.t("9:16 (Shorts / Reels)", "9:16 (Shorts / Reels)"), value: 1 },
+                                        { text: root.t("4:5 (Instagram)", "4:5 (Instagram)"), value: 2 },
+                                        { text: root.t("1:1 (Square)", "1:1 (Cuadrado)"), value: 3 },
+                                        { text: root.t("4:3 (Classic)", "4:3 (Clásico)"), value: 4 },
+                                        { text: root.t("21:9 (Ultrawide)", "21:9 (Ultrapanorámico)"), value: 5 }
                                     ]
                                     currentIndex: exportModel.aspectRatioIndex
                                     onActivated: function(index, value) {
@@ -437,7 +441,7 @@ StyledDialogView {
                                 spacing: 4
 
                                 StyledTextLabel {
-                                    text: qsTrc("notation", "Resolución")
+                                    text: root.t("Resolution", "Resolución")
                                     horizontalAlignment: Text.AlignLeft
                                 }
 
@@ -481,16 +485,16 @@ StyledDialogView {
                                 spacing: 4
 
                                 StyledTextLabel {
-                                    text: qsTrc("notation", "Calidad")
+                                    text: root.t("Quality", "Calidad")
                                     horizontalAlignment: Text.AlignLeft
                                 }
 
                                 NativeDropdown {
                                     Layout.fillWidth: true
                                     model: [
-                                        { text: qsTrc("notation", "Media"), value: 0 },
-                                        { text: qsTrc("notation", "Alta"), value: 1 },
-                                        { text: qsTrc("notation", "Máxima"), value: 2 }
+                                        { text: root.t("Medium", "Media"), value: 0 },
+                                        { text: root.t("High", "Alta"), value: 1 },
+                                        { text: root.t("Maximum", "Máxima"), value: 2 }
                                     ]
                                     currentIndex: exportModel.qualityIndex
                                     onActivated: function(index, value) {
@@ -510,7 +514,7 @@ StyledDialogView {
                                 spacing: 4
 
                                 StyledTextLabel {
-                                    text: qsTrc("notation", "Contenedor")
+                                    text: root.t("Container", "Contenedor")
                                     horizontalAlignment: Text.AlignLeft
                                 }
 
@@ -533,7 +537,7 @@ StyledDialogView {
                                 spacing: 4
 
                                 StyledTextLabel {
-                                    text: qsTrc("notation", "Códec")
+                                    text: root.t("Codec", "Códec")
                                     horizontalAlignment: Text.AlignLeft
                                 }
 
@@ -557,16 +561,16 @@ StyledDialogView {
                                 spacing: 4
 
                                 StyledTextLabel {
-                                    text: qsTrc("notation", "Codificador")
+                                    text: root.t("Encoder", "Codificador")
                                     horizontalAlignment: Text.AlignLeft
                                 }
 
                                 NativeDropdown {
                                     Layout.fillWidth: true
                                     model: [
-                                        { text: qsTrc("notation", "Auto (GPU / CPU)"), value: 0 },
-                                        { text: qsTrc("notation", "Solo GPU"), value: 1 },
-                                        { text: qsTrc("notation", "Solo CPU"), value: 2 }
+                                        { text: root.t("Auto (GPU / CPU)", "Auto (GPU / CPU)"), value: 0 },
+                                        { text: root.t("GPU only", "Solo GPU"), value: 1 },
+                                        { text: root.t("CPU only", "Solo CPU"), value: 2 }
                                     ]
                                     currentIndex: exportModel.encoderMode
                                     onActivated: function(index, value) {
@@ -625,7 +629,7 @@ StyledDialogView {
                         spacing: 8
 
                         StyledTextLabel {
-                            text: qsTrc("notation", "Distribución y vista previa")
+                            text: root.t("Layout and preview", "Distribución y vista previa")
                             font: ui.theme.bodyBoldFont
                             horizontalAlignment: Text.AlignLeft
                         }
@@ -644,16 +648,16 @@ StyledDialogView {
                                     spacing: 4
 
                                     StyledTextLabel {
-                                        text: qsTrc("notation", "Modo de vista")
+                                        text: root.t("View mode", "Modo de vista")
                                         horizontalAlignment: Text.AlignLeft
                                     }
 
                                     NativeDropdown {
                                         Layout.fillWidth: true
                                         model: [
-                                            { text: qsTrc("notation", "Partitura + Piano Roll"), value: 0 },
-                                            { text: qsTrc("notation", "Solo partitura"), value: 1 },
-                                            { text: qsTrc("notation", "Solo Piano Roll"), value: 2 }
+                                            { text: root.t("Score + Piano Roll", "Partitura + Piano Roll"), value: 0 },
+                                            { text: root.t("Score only", "Solo partitura"), value: 1 },
+                                            { text: root.t("Piano Roll only", "Solo Piano Roll"), value: 2 }
                                         ]
                                         currentIndex: exportModel.layoutMode
                                         onActivated: function(index, value) {
@@ -673,7 +677,7 @@ StyledDialogView {
 
                                         StyledTextLabel {
                                             Layout.fillWidth: true
-                                            text: qsTrc("notation", "Proporción Partitura / Piano Roll")
+                                            text: root.t("Score / Piano Roll split", "Proporción Partitura / Piano Roll")
                                             horizontalAlignment: Text.AlignLeft
                                         }
 
@@ -700,16 +704,16 @@ StyledDialogView {
                                     opacity: enabled ? 1.0 : 0.45
 
                                     StyledTextLabel {
-                                        text: qsTrc("notation", "Desplazamiento de partitura")
+                                        text: root.t("Score scrolling", "Desplazamiento de partitura")
                                         horizontalAlignment: Text.AlignLeft
                                     }
 
                                     NativeDropdown {
                                         Layout.fillWidth: true
                                         model: [
-                                            { text: qsTrc("notation", "Continuo fluido"), value: 0 },
-                                            { text: qsTrc("notation", "Por páginas"), value: 1 },
-                                            { text: qsTrc("notation", "Por bloques (salto limpio)"), value: 2 }
+                                            { text: root.t("Smooth continuous", "Continuo fluido"), value: 0 },
+                                            { text: root.t("By pages", "Por páginas"), value: 1 },
+                                            { text: root.t("By blocks (clean jump)", "Por bloques (salto limpio)"), value: 2 }
                                         ]
                                         currentIndex: exportModel.scoreScrollMode
                                         onActivated: function(index, value) {
@@ -724,7 +728,7 @@ StyledDialogView {
                                     spacing: 6
 
                                     StyledTextLabel {
-                                        text: qsTrc("notation", "Instrumento (Partitura + Piano Roll)")
+                                        text: root.t("Instrument (Score + Piano Roll)", "Instrumento (Partitura + Piano Roll)")
                                         horizontalAlignment: Text.AlignLeft
                                     }
 
@@ -742,7 +746,7 @@ StyledDialogView {
                                         visible: exportModel.selectedPartIndex >= 0
                                         checked: exportModel.soloSelectedPartAudio
                                         enabled: exportModel.selectedPartIndex >= 0
-                                        text: qsTrc("notation", "Solo audio del instrumento")
+                                        text: root.t("Selected instrument audio only", "Solo audio del instrumento")
                                         onClicked: exportModel.soloSelectedPartAudio = !exportModel.soloSelectedPartAudio
                                     }
                                 }
@@ -828,7 +832,7 @@ StyledDialogView {
                                                 anchors.top: parent.top
                                                 anchors.left: parent.left
                                                 anchors.margins: 3
-                                                text: qsTrc("notation", "Partitura")
+                                                text: root.t("Score", "Partitura")
                                                 font.pixelSize: 9
                                                 font.bold: true
                                                 color: exportModel.scoreDarkTheme ? "#D8DEE9" : "#2E3440"
@@ -951,7 +955,7 @@ StyledDialogView {
                                     text: exportModel.aspectRatioLabel + " · " + exportModel.outputWidth + "×" + exportModel.outputHeight + " · " + (
                                               exportModel.layoutMode === 0
                                               ? (exportModel.scoreSplitPercent + "% / " + (100 - exportModel.scoreSplitPercent) + "%")
-                                              : (exportModel.layoutMode === 1 ? qsTrc("notation", "Solo partitura") : qsTrc("notation", "Solo Piano Roll"))
+                                              : (exportModel.layoutMode === 1 ? root.t("Score only", "Solo partitura") : root.t("Piano Roll only", "Solo Piano Roll"))
                                           )
                                 }
                             }
@@ -976,7 +980,7 @@ StyledDialogView {
                         spacing: 8
 
                         StyledTextLabel {
-                            text: qsTrc("notation", "Apariencia, notas y efectos")
+                            text: root.t("Appearance, notes and effects", "Apariencia, notas y efectos")
                             font: ui.theme.bodyBoldFont
                             horizontalAlignment: Text.AlignLeft
                         }
@@ -996,7 +1000,7 @@ StyledDialogView {
                                     Layout.fillWidth: true
                                     enabled: root.hasScore
                                     checked: exportModel.scoreDarkTheme
-                                    text: qsTrc("notation", "Tema oscuro en partitura")
+                                    text: root.t("Dark score theme", "Tema oscuro en partitura")
                                     onClicked: exportModel.scoreDarkTheme = !exportModel.scoreDarkTheme
                                 }
 
@@ -1004,7 +1008,7 @@ StyledDialogView {
                                     Layout.fillWidth: true
                                     enabled: root.hasScore
                                     checked: exportModel.highlightScoreNotes
-                                    text: qsTrc("notation", "Resaltar notas activas en partitura")
+                                    text: root.t("Highlight active notes on score", "Resaltar notas activas en partitura")
                                     onClicked: exportModel.highlightScoreNotes = !exportModel.highlightScoreNotes
                                 }
 
@@ -1012,7 +1016,7 @@ StyledDialogView {
                                     Layout.fillWidth: true
                                     enabled: root.hasPianoRoll
                                     checked: exportModel.rollLightTheme
-                                    text: qsTrc("notation", "Tema claro en Piano Roll")
+                                    text: root.t("Light Piano Roll theme", "Tema claro en Piano Roll")
                                     onClicked: exportModel.rollLightTheme = !exportModel.rollLightTheme
                                 }
 
@@ -1020,7 +1024,7 @@ StyledDialogView {
                                     Layout.fillWidth: true
                                     enabled: root.hasPianoRoll
                                     checked: exportModel.full88Keys
-                                    text: qsTrc("notation", "Teclado completo de 88 teclas")
+                                    text: root.t("Full 88-key keyboard", "Teclado completo de 88 teclas")
                                     onClicked: exportModel.full88Keys = !exportModel.full88Keys
                                 }
 
@@ -1028,7 +1032,7 @@ StyledDialogView {
                                     Layout.fillWidth: true
                                     enabled: root.hasPianoRoll
                                     checked: exportModel.showKeyLabels
-                                    text: qsTrc("notation", "Mostrar nombres en las teclas")
+                                    text: root.t("Show key labels", "Mostrar nombres en las teclas")
                                     onClicked: exportModel.showKeyLabels = !exportModel.showKeyLabels
                                 }
                             }
@@ -1047,7 +1051,7 @@ StyledDialogView {
                                     spacing: 4
 
                                     StyledTextLabel {
-                                        text: qsTrc("notation", "Etiquetas de notas")
+                                        text: root.t("Note labels", "Etiquetas de notas")
                                         horizontalAlignment: Text.AlignLeft
                                     }
 
@@ -1055,9 +1059,9 @@ StyledDialogView {
                                         Layout.fillWidth: true
                                         model: [
                                             { text: qsTrc("notation", "Auto"), value: 0 },
-                                            { text: qsTrc("notation", "Solfeo (Do, Re, Mi)"), value: 1 },
-                                            { text: qsTrc("notation", "Inglés (C, D, E)"), value: 2 },
-                                            { text: qsTrc("notation", "Ocultar"), value: 3 }
+                                            { text: root.t("Solfège (Do, Re, Mi)", "Solfeo (Do, Re, Mi)"), value: 1 },
+                                            { text: root.t("English (C, D, E)", "Inglés (C, D, E)"), value: 2 },
+                                            { text: root.t("Hide", "Ocultar"), value: 3 }
                                         ]
                                         currentIndex: exportModel.labelMode
                                         onActivated: function(index, value) {
@@ -1071,20 +1075,20 @@ StyledDialogView {
                                     spacing: 4
 
                                     StyledTextLabel {
-                                        text: qsTrc("notation", "Efecto de partículas")
+                                        text: root.t("Particle effect", "Efecto de partículas")
                                         horizontalAlignment: Text.AlignLeft
                                     }
 
                                     NativeDropdown {
                                         Layout.fillWidth: true
                                         model: [
-                                            { text: qsTrc("notation", "Sin efectos"), value: 0 },
-                                            { text: qsTrc("notation", "Chispas"), value: 1 },
-                                            { text: qsTrc("notation", "Brillo"), value: 2 },
-                                            { text: qsTrc("notation", "Humo"), value: 3 },
-                                            { text: qsTrc("notation", "Ondas"), value: 4 },
-                                            { text: qsTrc("notation", "Brasas"), value: 5 },
-                                            { text: qsTrc("notation", "Estallido"), value: 6 }
+                                            { text: root.t("No effects", "Sin efectos"), value: 0 },
+                                            { text: root.t("Sparks", "Chispas"), value: 1 },
+                                            { text: root.t("Glow", "Brillo"), value: 2 },
+                                            { text: root.t("Smoke", "Humo"), value: 3 },
+                                            { text: root.t("Ripples", "Ondas"), value: 4 },
+                                            { text: root.t("Embers", "Brasas"), value: 5 },
+                                            { text: root.t("Burst", "Estallido"), value: 6 }
                                         ]
                                         currentIndex: exportModel.particleEffect
                                         onActivated: function(index, value) {
@@ -1099,13 +1103,13 @@ StyledDialogView {
 
                                     CheckBox {
                                         checked: exportModel.showRightHand
-                                        text: qsTrc("notation", "Mano derecha")
+                                        text: root.t("Right hand", "Mano derecha")
                                         onClicked: exportModel.showRightHand = !exportModel.showRightHand
                                     }
 
                                     CheckBox {
                                         checked: exportModel.showLeftHand
-                                        text: qsTrc("notation", "Mano izquierda")
+                                        text: root.t("Left hand", "Mano izquierda")
                                         onClicked: exportModel.showLeftHand = !exportModel.showLeftHand
                                     }
                                 }
@@ -1131,7 +1135,7 @@ StyledDialogView {
                         spacing: 8
 
                         StyledTextLabel {
-                            text: qsTrc("notation", "Tiempos y caída de notas")
+                            text: root.t("Timing and note fall", "Tiempos y caída de notas")
                             font: ui.theme.bodyBoldFont
                             horizontalAlignment: Text.AlignLeft
                         }
@@ -1150,7 +1154,7 @@ StyledDialogView {
                                     Layout.fillWidth: true
                                     StyledTextLabel {
                                         Layout.fillWidth: true
-                                        text: qsTrc("notation", "Anticipación")
+                                        text: root.t("Lookahead", "Anticipación")
                                         horizontalAlignment: Text.AlignLeft
                                     }
                                     StyledTextLabel {
@@ -1177,7 +1181,7 @@ StyledDialogView {
                                     Layout.fillWidth: true
                                     StyledTextLabel {
                                         Layout.fillWidth: true
-                                        text: qsTrc("notation", "Margen inicial")
+                                        text: root.t("Lead-in", "Margen inicial")
                                         horizontalAlignment: Text.AlignLeft
                                     }
                                     StyledTextLabel {
@@ -1204,7 +1208,7 @@ StyledDialogView {
                                     Layout.fillWidth: true
                                     StyledTextLabel {
                                         Layout.fillWidth: true
-                                        text: qsTrc("notation", "Margen final")
+                                        text: root.t("Tail-out", "Margen final")
                                         horizontalAlignment: Text.AlignLeft
                                     }
                                     StyledTextLabel {
@@ -1291,7 +1295,7 @@ StyledDialogView {
                 font.pixelSize: 11
                 text: root.finishedMessage.length > 0
                       ? root.finishedMessage
-                      : (exportModel.statusText.length > 0 ? exportModel.statusText : qsTrc("notation", "Vídeo exportado correctamente."))
+                      : (exportModel.statusText.length > 0 ? exportModel.statusText : root.t("Video exported successfully.", "Vídeo exportado correctamente."))
                 horizontalAlignment: Text.AlignLeft
                 elide: Text.ElideMiddle
                 maximumLineCount: 1
@@ -1312,7 +1316,7 @@ StyledDialogView {
 
             FlatButton {
                 visible: root.exportSucceeded && !exportModel.isExporting
-                text: qsTrc("notation", "Abrir carpeta")
+                text: root.t("Open folder", "Abrir carpeta")
                 minWidth: 120
                 onClicked: exportModel.openOutputFolder()
             }
@@ -1323,21 +1327,21 @@ StyledDialogView {
 
             FlatButton {
                 visible: exportModel.isExporting
-                text: qsTrc("notation", "Cancelar")
+                text: root.t("Cancel", "Cancelar")
                 minWidth: 112
                 onClicked: exportModel.cancelExport()
             }
 
             FlatButton {
                 visible: !exportModel.isExporting
-                text: qsTrc("global", "Cerrar")
+                text: root.t("Close", "Cerrar")
                 minWidth: 104
                 onClicked: root.reject()
             }
 
             FlatButton {
                 visible: !exportModel.isExporting
-                text: qsTrc("notation", "Exportar vídeo")
+                text: root.t("Export video", "Exportar vídeo")
                 accentButton: true
                 minWidth: 136
                 enabled: root.hasCompatibleEncoder && exportModel.outputPath.trim().length > 0

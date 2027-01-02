@@ -58,6 +58,7 @@ class PianoRollView : public muse::uicomponents::QuickPaintedView, public muse::
     Q_PROPERTY(qreal lookaheadSeconds READ lookaheadSeconds WRITE setLookaheadSeconds NOTIFY settingsChanged)
     Q_PROPERTY(qreal horizontalZoom READ horizontalZoom WRITE setHorizontalZoom NOTIFY settingsChanged)
     Q_PROPERTY(qreal scrollX READ scrollX WRITE setScrollX NOTIFY settingsChanged)
+    Q_PROPERTY(bool isSpanish READ isSpanish CONSTANT)
 
     muse::GlobalInject<muse::ui::IUiConfiguration> uiConfiguration;
     muse::ContextInject<context::IGlobalContext> context = { this };
@@ -117,6 +118,7 @@ public:
 
     qreal scrollX() const { return m_scrollX; }
     void setScrollX(qreal scrollX);
+    bool isSpanish() const;
 
     Q_INVOKABLE void resetZoom();
 
@@ -242,6 +244,10 @@ private:
     QColor m_leftHandColor { 42, 157, 143 };
     QColor m_customLeftHandColor;
     QColor m_customRightHandColor;
+    QImage m_leftGlowSprite;
+    QImage m_rightGlowSprite;
+    QColor m_cachedLeftSpriteCol;
+    QColor m_cachedRightSpriteCol;
     bool m_isDarkTheme = false;
 };
 }

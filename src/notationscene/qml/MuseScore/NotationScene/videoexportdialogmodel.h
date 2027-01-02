@@ -88,6 +88,7 @@ class VideoExportDialogModel : public QObject, public muse::Contextable
     Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusTextChanged)
     Q_PROPERTY(QString errorText READ errorText NOTIFY errorTextChanged)
+    Q_PROPERTY(bool isSpanish READ isSpanish CONSTANT)
 
     muse::GlobalInject<INotationConfiguration> notationConfiguration;
     muse::GlobalInject<muse::ui::IUiConfiguration> uiConfiguration;
@@ -200,6 +201,7 @@ public:
     double progress() const { return m_progress; }
     QString statusText() const { return m_statusText; }
     QString errorText() const { return m_errorText; }
+    bool isSpanish() const;
 
     Q_INVOKABLE void load();
     Q_INVOKABLE void browseOutputPath();

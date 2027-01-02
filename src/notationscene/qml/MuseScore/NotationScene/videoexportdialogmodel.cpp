@@ -40,6 +40,7 @@
 #include "engraving/dom/score.h"
 #include "pianoroll/pianorollview.h"
 #include "../../../internal/videoexporter.h"
+#include "notationscene/internal/re_i18n.h"
 
 namespace mu::notation::videoexport_dialog_detail {
 
@@ -162,13 +163,18 @@ VideoExportDialogModel::VideoExportDialogModel(QObject* parent)
         if (success) {
             setErrorText(QString());
             setProgress(1.0);
-            setStatusText(tr("Vídeo exportado correctamente."));
+            setStatusText(reTr("Video exported successfully.", "Vídeo exportado correctamente."));
         } else {
             setErrorText(message);
             setStatusText(QString());
         }
         emit exportFinished(success, message);
     });
+}
+
+bool VideoExportDialogModel::isSpanish() const
+{
+    return mu::notation::isSpanishUi();
 }
 
 VideoExportDialogModel::~VideoExportDialogModel()
@@ -609,14 +615,14 @@ void VideoExportDialogModel::updateActiveEncoderLabel()
 
     QString label;
     if (!m_ffmpegFound) {
-        label = tr("FFmpeg no detectado");
+        label = reTr("FFmpeg not found", "FFmpeg no detectado");
     } else {
         bool isGpu = false;
         const QString enc = VideoExporter::resolveEncoder(caps, m_codecIndex, m_encoderMode, &isGpu);
         if (enc.isEmpty()) {
             label = (m_encoderMode == 1)
-                ? tr("Sin GPU compatible")
-                : tr("Codificador no disponible");
+                ? reTr("No compatible GPU", "Sin GPU compatible")
+                : reTr("Encoder unavailable", "Codificador no disponible");
         } else {
             label = QStringLiteral("%1 (%2)").arg(enc, isGpu ? QStringLiteral("GPU") : QStringLiteral("CPU"));
         }
@@ -650,9 +656,9 @@ void VideoExportDialogModel::updateEstimatedSize()
 
     QString text;
     if (estMB >= 1000.0) {
-        text = tr("~%1 GB (estimado)").arg(QString::number(estMB / 1024.0, 'f', 2));
+        text = reTr("~%1 GB (estimated)", "~%1 GB (estimado)").arg(QString::number(estMB / 1024.0, 'f', 2));
     } else {
-        text = tr("~%1 MB (estimado)").arg(std::max(1, qRound(estMB)));
+        text = reTr("~%1 MB (estimated)", "~%1 MB (estimado)").arg(std::max(1, qRound(estMB)));
     }
 
     if (m_estimatedSizeText != text) {
@@ -713,7 +719,7 @@ void VideoExportDialogModel::load()
     // Reset part list and selection for the current score (never persist selectedPartIndex across scores)
     QVariantList partsList;
     partsList.append(QVariantMap {
-        { QStringLiteral("text"), tr("Todos los instrumentos") },
+        { QStringLiteral("text"), reTr("All instruments", "Todos los instrumentos") },
         { QStringLiteral("value"), -1 }
     });
     bool multiParts = false;
@@ -745,7 +751,7 @@ void VideoExportDialogModel::load()
                         partName = part->longName().toQString().trimmed();
                     }
                     if (partName.isEmpty()) {
-                        partName = tr("Instrumento %1").arg(pi + 1);
+                        partName = reTr("Instrument %1", "Instrumento %1").arg(pi + 1);
                     }
                     partsList.append(QVariantMap {
                         { QStringLiteral("text"), partName },
@@ -896,8 +902,8 @@ void VideoExportDialogModel::browseOutputPath()
     const bool isMkv = (m_containerIndex == 1);
     const QString ext = isMkv ? QStringLiteral(".mkv") : QStringLiteral(".mp4");
     const QString defaultName = isMkv ? QStringLiteral("video.mkv") : QStringLiteral("video.mp4");
-    const QString dialogTitle = isMkv ? tr("Guardar vídeo MKV") : tr("Guardar vídeo MP4");
-    const QString filter = isMkv ? tr("Vídeo MKV (*.mkv)") : tr("Vídeo MP4 (*.mp4)");
+    const QString dialogTitle = isMkv ? reTr("Save MKV video", "Guardar vídeo MKV") : reTr("Save MP4 video", "Guardar vídeo MP4");
+    const QString filter = isMkv ? reTr("MKV video (*.mkv)", "Vídeo MKV (*.mkv)") : reTr("MP4 video (*.mp4)", "Vídeo MP4 (*.mp4)");
 
     const QString startPath = m_outputPath.isEmpty()
         ? QDir(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)).filePath(defaultName)
@@ -921,9 +927,9 @@ void VideoExportDialogModel::browseOutputPath()
 void VideoExportDialogModel::browseFfmpegPath()
 {
 #ifdef Q_OS_WIN
-    const QString filter = tr("Ejecutable FFmpeg (ffmpeg.exe);;Todos los archivos (*.*)");
+    const QString filter = reTr("FFmpeg executable (ffmpeg.exe);;All files (*.*)", "Ejecutable FFmpeg (ffmpeg.exe);;Todos los archivos (*.*)");
 #else
-    const QString filter = tr("Ejecutable FFmpeg (ffmpeg);;Todos los archivos (*)");
+    const QString filter = reTr("FFmpeg executable (ffmpeg);;All files (*)", "Ejecutable FFmpeg (ffmpeg);;Todos los archivos (*)");
 #endif
     const QString startDir = m_ffmpegPath.isEmpty()
         ? QDir::rootPath()
@@ -931,7 +937,7 @@ void VideoExportDialogModel::browseFfmpegPath()
 
     const QString chosen = QFileDialog::getOpenFileName(
         nullptr,
-        tr("Seleccionar ffmpeg"),
+        reTr("Select ffmpeg", "Seleccionar ffmpeg"),
         startDir,
         filter);
 
@@ -962,19 +968,19 @@ void VideoExportDialogModel::startExport()
 
     if (!m_ffmpegFound || m_ffmpegPath.isEmpty()) {
         PianoRollView::setVideoExportActive(false);
-        setErrorText(tr("No se encontró ffmpeg. Selecciona la ruta de ffmpeg.exe para exportar vídeo."));
+        setErrorText(reTr("ffmpeg was not found. Select the path to ffmpeg.exe to export video.", "No se encontró ffmpeg. Selecciona la ruta de ffmpeg.exe para exportar vídeo."));
         return;
     }
     if (m_outputPath.trimmed().isEmpty()) {
         PianoRollView::setVideoExportActive(false);
-        setErrorText(tr("Selecciona un archivo de salida (.mp4)."));
+        setErrorText(reTr("Select an output file (.mp4 or .mkv).", "Selecciona un archivo de salida (.mp4 o .mkv)."));
         return;
     }
 
     auto notation = globalContext() ? globalContext()->currentNotation() : nullptr;
     if (!notation) {
         PianoRollView::setVideoExportActive(false);
-        setErrorText(tr("No hay ninguna partitura abierta."));
+        setErrorText(reTr("No score is currently open.", "No hay ninguna partitura abierta."));
         return;
     }
 
@@ -1040,9 +1046,9 @@ void VideoExportDialogModel::startExport()
     if (resolvedEnc.isEmpty()) {
         PianoRollView::setVideoExportActive(false);
         if (m_encoderMode == 1) {
-            setErrorText(tr("No hay codificador GPU compatible para el códec seleccionado. Cambia a Auto o Solo CPU."));
+            setErrorText(reTr("No compatible GPU encoder for the selected codec. Switch to Auto or CPU only.", "No hay codificador GPU compatible para el códec seleccionado. Cambia a Auto o Solo CPU."));
         } else {
-            setErrorText(tr("Tu versión de FFmpeg no incluye un codificador compatible para el códec seleccionado."));
+            setErrorText(reTr("Your FFmpeg build does not include a compatible encoder for the selected codec.", "Tu versión de FFmpeg no incluye un codificador compatible para el códec seleccionado."));
         }
         return;
     }
@@ -1098,7 +1104,7 @@ void VideoExportDialogModel::startExport()
     }
 
     setProgress(0.0);
-    setStatusText(tr("Preparando exportación..."));
+    setStatusText(reTr("Preparing export...", "Preparando exportación..."));
     setIsExporting(true);
 
     m_exporter->startExport(notation, writers().get(), scoreRenderer().get(), settings, playbackController().get());
@@ -1107,7 +1113,7 @@ void VideoExportDialogModel::startExport()
 void VideoExportDialogModel::cancelExport()
 {
     if (m_exporter && m_exporter->isRunning()) {
-        setStatusText(tr("Cancelando exportación..."));
+        setStatusText(reTr("Canceling export...", "Cancelando exportación..."));
         m_exporter->cancel();
     } else {
         PianoRollView::setVideoExportActive(false);

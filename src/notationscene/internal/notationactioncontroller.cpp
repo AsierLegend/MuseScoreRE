@@ -30,6 +30,7 @@
 #include "engraving/dom/sig.h"
 #include "engraving/editing/chordpredictor.h"
 #include "msreexporter.h"
+#include "re_i18n.h"
 #include "engraving/editing/editstaff.h"
 #include "notation/notationtypes.h"
 
@@ -1790,21 +1791,21 @@ void NotationActionController::toggleSolfegeRoundedLabels()
 {
     toggleScoreRoundedLabelScheme(
         mu::engraving::NoteHeadScheme::HEAD_SOLFEGE_FIXED_FULL_ROUNDED_SQUARE,
-        TranslatableString("undoableAction", "Solfeo fijo (etiquetas redondeadas) — toda la partitura"));
+        reTrc("undoableAction", "Fixed-do Solfège (rounded labels) — entire score", "Solfeo fijo (etiquetas redondeadas) — toda la partitura"));
 }
 
 void NotationActionController::togglePitchnameRoundedLabels()
 {
     toggleScoreRoundedLabelScheme(
         mu::engraving::NoteHeadScheme::HEAD_PITCHNAME_ROUNDED_SQUARE,
-        TranslatableString("undoableAction", "Notación inglesa (etiquetas redondeadas) — toda la partitura"));
+        reTrc("undoableAction", "English notation (rounded labels) — entire score", "Notación inglesa (etiquetas redondeadas) — toda la partitura"));
 }
 
 void NotationActionController::resetNoteHeadSchemeNormal()
 {
     toggleScoreRoundedLabelScheme(
         mu::engraving::NoteHeadScheme::HEAD_NORMAL,
-        TranslatableString("undoableAction", "Cabezas de nota normales — toda la partitura"));
+        reTrc("undoableAction", "Normal noteheads — entire score", "Cabezas de nota normales — toda la partitura"));
 }
 
 void NotationActionController::runPredictChords(int mode, const muse::TranslatableString& undoName)
@@ -1836,19 +1837,19 @@ void NotationActionController::runPredictChords(int mode, const muse::Translatab
 void NotationActionController::predictChords()
 {
     runPredictChords(static_cast<int>(mu::engraving::ChordPredictionMode::ChordsAndFunctions),
-                     TranslatableString("undoableAction", "Predecir acordes y funciones"));
+                     reTrc("undoableAction", "Predict chords and functions", "Predecir acordes y funciones"));
 }
 
 void NotationActionController::predictChordsOnly()
 {
     runPredictChords(static_cast<int>(mu::engraving::ChordPredictionMode::ChordsOnly),
-                     TranslatableString("undoableAction", "Predecir solo acordes"));
+                     reTrc("undoableAction", "Predict chords only", "Predecir solo acordes"));
 }
 
 void NotationActionController::predictFunctionsOnly()
 {
     runPredictChords(static_cast<int>(mu::engraving::ChordPredictionMode::FunctionsOnly),
-                     TranslatableString("undoableAction", "Predecir solo funciones tonales"));
+                     reTrc("undoableAction", "Predict tonal functions only", "Predecir solo funciones tonales"));
 }
 
 static std::atomic_bool s_scoreNoteHighlightEnabled { false };
@@ -1978,7 +1979,7 @@ void NotationActionController::clearChords()
         endTick = score->selection().tickEnd();
     }
 
-    undoStack->prepareChanges(TranslatableString("undoableAction", "Borrar acordes y funciones"));
+    undoStack->prepareChanges(reTrc("undoableAction", "Clear chords and functions", "Borrar acordes y funciones"));
     mu::engraving::ChordPredictor::clearChords(score, startTick, endTick);
     undoStack->commitChanges();
 }

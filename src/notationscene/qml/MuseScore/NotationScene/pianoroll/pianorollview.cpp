@@ -53,6 +53,7 @@
 #include "engraving/dom/tie.h"
 #include "engraving/dom/utils.h"
 #include "notationscene/internal/notationactioncontroller.h"
+#include "notationscene/internal/re_i18n.h"
 #include "engraving/types/types.h"
 
 using namespace mu::notation;
@@ -288,6 +289,11 @@ static bool s_videoExportActive = false;
 bool PianoRollView::isScoreNoteHighlightEnabled()
 {
     return NotationActionController::isScoreNoteHighlightEnabled();
+}
+
+bool PianoRollView::isSpanish() const
+{
+    return mu::notation::isSpanishUi();
 }
 
 bool PianoRollView::isVideoExportActive()
@@ -533,6 +539,7 @@ void PianoRollView::updateThemeColors()
     if (m_customRightHandColor.isValid()) {
         m_accentColor = m_customRightHandColor;
     }
+    emit handColorsChanged();
 }
 
 void PianoRollView::onNotationChanged()
@@ -583,15 +590,10 @@ void PianoRollView::onNotationChanged()
         const muse::String keyLblStr = score->metaTag(TAG_PR_SHOW_KEY_LABELS);
         m_showKeyLabels = (keyLblStr == u"1");
 
-        const muse::String hlStr = score->metaTag(TAG_PR_HIGHLIGHT_SCORE);
-        if (!hlStr.isEmpty()) {
-            m_highlightScoreNotes = (hlStr == u"1");
-            s_scoreNoteHighlightEnabled = m_highlightScoreNotes;
-            NotationActionController::setScoreNoteHighlightEnabled(m_highlightScoreNotes);
-        } else {
-            m_highlightScoreNotes = NotationActionController::isScoreNoteHighlightEnabled();
-            s_scoreNoteHighlightEnabled = m_highlightScoreNotes;
-        }
+        // Global Tools -> Highlight active notes setting is authoritative;
+        // do not let legacy per-score metaTags silently disable/flip it.
+        m_highlightScoreNotes = NotationActionController::isScoreNoteHighlightEnabled();
+        s_scoreNoteHighlightEnabled = m_highlightScoreNotes;
 
         const muse::String fxStr = score->metaTag(TAG_PR_PARTICLE_EFFECT);
         m_particleEffect = fxStr.isEmpty() ? 0 : std::clamp(fxStr.toInt(), 0, 6);
@@ -767,7 +769,7 @@ void PianoRollView::rebuildScoreCache()
             label = pt->instrumentName().toQString().trimmed();
         }
         if (label.isEmpty()) {
-            label = QStringLiteral("Instrumento %1").arg(i + 1);
+            label = mu::notation::reTr("Instrument %1", "Instrumento %1").arg(i + 1);
         }
         QVariantMap item;
         item.insert(QStringLiteral("label"), label);
@@ -1401,6 +1403,36 @@ void PianoRollView::updateAndPaintParticles(QPainter* painter, const QRectF& rol
         m_particles.resize(MAX_PARTICLES);
     }
 
+    auto buildGlowSprite = [](const QColor& col) -> QImage {
+        constexpr int S = 64;
+        QImage img(S, S, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter sp(&img);
+        sp.setRenderHint(QPainter::Antialiasing, true);
+        QRadialGradient rg(QPointF(S * 0.5, S * 0.5), S * 0.5);
+        QColor c0 = col.lighter(155);
+        c0.setAlpha(205);
+        QColor c1 = col;
+        c1.setAlpha(95);
+        QColor c2 = col;
+        c2.setAlpha(0);
+        rg.setColorAt(0.0, c0);
+        rg.setColorAt(0.45, c1);
+        rg.setColorAt(1.0, c2);
+        sp.setPen(Qt::NoPen);
+        sp.setBrush(rg);
+        sp.drawEllipse(QRectF(0, 0, S, S));
+        return img;
+    };
+    if (m_leftGlowSprite.isNull() || m_cachedLeftSpriteCol != m_leftHandColor) {
+        m_cachedLeftSpriteCol = m_leftHandColor;
+        m_leftGlowSprite = buildGlowSprite(m_leftHandColor);
+    }
+    if (m_rightGlowSprite.isNull() || m_cachedRightSpriteCol != m_accentColor) {
+        m_cachedRightSpriteCol = m_accentColor;
+        m_rightGlowSprite = buildGlowSprite(m_accentColor);
+    }
+
     static thread_local std::mt19937 rng { 1337u };
     auto randF = [](float lo, float hi) -> float {
         std::uniform_real_distribution<float> dist(lo, hi);
@@ -1590,29 +1622,37 @@ void PianoRollView::updateAndPaintParticles(QPainter* painter, const QRectF& rol
                 qRound(baseCol.green() * 0.34 + 255 * 0.66),
                 qRound(baseCol.blue() * 0.34 + 255 * 0.66));
 
-            // 1. Soft compact aura tightly hugging the key top edge
             const qreal auraR = keyW * 0.98;
-            QRadialGradient rg(QPointF(cx, cy), auraR);
-            QColor a0 = brightTip;
-            a0.setAlpha(135);
-            QColor a1 = baseCol;
-            a1.setAlpha(72);
-            QColor a2 = baseCol;
-            a2.setAlpha(0);
-            rg.setColorAt(0.0, a0);
-            rg.setColorAt(0.45, a1);
-            rg.setColorAt(1.0, a2);
             painter->setPen(Qt::NoPen);
-            painter->setBrush(rg);
-            painter->drawEllipse(QPointF(cx, cy), auraR, auraR * 0.62);
+            if (!m_leftGlowSprite.isNull() && !m_rightGlowSprite.isNull()) {
+                const QImage& sprite = ((handFlag & 1) != 0) ? m_rightGlowSprite : m_leftGlowSprite;
+                painter->save();
+                painter->setOpacity(0.72);
+                painter->drawImage(QRectF(cx - auraR, cy - auraR * 0.62, auraR * 2.0, auraR * 1.24), sprite);
+                painter->restore();
+            } else {
+                QRadialGradient rg(QPointF(cx, cy), auraR);
+                QColor a0 = brightTip;
+                a0.setAlpha(135);
+                QColor a1 = baseCol;
+                a1.setAlpha(72);
+                QColor a2 = baseCol;
+                a2.setAlpha(0);
+                rg.setColorAt(0.0, a0);
+                rg.setColorAt(0.45, a1);
+                rg.setColorAt(1.0, a2);
+                painter->setPen(Qt::NoPen);
+                painter->setBrush(rg);
+                painter->drawEllipse(QPointF(cx, cy), auraR, auraR * 0.62);
+            }
 
-            // 2. Stubby solid spiky electric crown (tightly bounded, no needle rays across adjacent keys)
+            // 2. Stubby solid spiky electric crown (tightly bounded, uniform sharp spikes)
             auto buildCrown = [&](double scaleH, double baseSpread) -> QPolygonF {
                 QPolygonF poly;
-                poly << QPointF(cx - keyW * baseSpread, cy + 1.5);
+                poly << QPointF(cx - keyW * baseSpread * 0.88, cy);
                 for (int i = 0; i < N_SPIKES; ++i) {
                     const double u = double(i) / double(N_SPIKES - 1);
-                    const double angle = (166.0 - u * 152.0) * (PI_VAL / 180.0);
+                    const double angle = (158.0 - u * 136.0) * (PI_VAL / 180.0);
                     const uint32_t h = uint32_t(midi * 2654435761u + (i + 1) * 2246822519u);
                     const double r01 = double(h & 0xFFFFu) / 65535.0;
                     const double speed = 8.0 + r01 * 9.0;
@@ -1620,18 +1660,18 @@ void PianoRollView::updateAndPaintParticles(QPainter* painter, const QRectF& rol
                     const double flicker = 0.78 + 0.22 * std::sin(tSec * speed + phase);
                     const bool isMajor = (i % 2 == 0);
                     const double spikeH = keyW * scaleH * (0.55 + r01 * 0.45) * flicker * (isMajor ? 1.18 : 0.78);
-                    const double rawTx = cx + std::cos(angle) * (keyW * 0.40 + spikeH * 0.36);
-                    const double tx = std::clamp(rawTx, cx - keyW * 0.74, cx + keyW * 0.74);
+                    const double rawTx = cx + std::cos(angle) * (keyW * 0.34 + spikeH * 0.32);
+                    const double tx = std::clamp(rawTx, cx - keyW * 0.90, cx + keyW * 0.90);
                     const double ty = cy - std::abs(std::sin(angle)) * (keyW * 0.22 + spikeH * 0.78);
                     poly << QPointF(tx, ty);
                     if (i < N_SPIKES - 1) {
-                        const double va = (166.0 - (u + 0.5 / double(N_SPIKES - 1)) * 152.0) * (PI_VAL / 180.0);
-                        const double vx = cx + std::cos(va) * keyW * 0.36;
+                        const double va = (158.0 - (u + 0.5 / double(N_SPIKES - 1)) * 136.0) * (PI_VAL / 180.0);
+                        const double vx = cx + std::cos(va) * keyW * 0.32;
                         const double vy = cy - std::abs(std::sin(va)) * keyW * (0.26 + r01 * 0.14) * scaleH;
                         poly << QPointF(vx, vy);
                     }
                 }
-                poly << QPointF(cx + keyW * baseSpread, cy + 1.5);
+                poly << QPointF(cx + keyW * baseSpread * 0.88, cy);
                 return poly;
             };
 
@@ -1663,19 +1703,8 @@ void PianoRollView::updateAndPaintParticles(QPainter* painter, const QRectF& rol
             const QRectF& kr = it->second;
             const QColor baseCol = ((handFlag & 1) != 0) ? m_accentColor : m_leftHandColor;
             const qreal r = std::max(14.0, kr.width() * 1.1);
-            QRadialGradient rg(QPointF(kr.center().x(), rollRect.bottom()), r);
-            QColor c0 = baseCol.lighter(155);
-            c0.setAlpha(205);
-            QColor c1 = baseCol;
-            c1.setAlpha(95);
-            QColor c2 = baseCol;
-            c2.setAlpha(0);
-            rg.setColorAt(0.0, c0);
-            rg.setColorAt(0.45, c1);
-            rg.setColorAt(1.0, c2);
-            painter->setPen(Qt::NoPen);
-            painter->setBrush(rg);
-            painter->drawEllipse(QPointF(kr.center().x(), rollRect.bottom()), r, r * 0.72);
+            const QImage& sprite = ((handFlag & 1) != 0) ? m_rightGlowSprite : m_leftGlowSprite;
+            painter->drawImage(QRectF(kr.center().x() - r, rollRect.bottom() - r * 0.72, r * 2.0, r * 1.44), sprite);
         }
     }
 
@@ -1712,16 +1741,11 @@ void PianoRollView::updateAndPaintParticles(QPainter* painter, const QRectF& rol
         }
         case 2: { // Brillo burst
             const float rad = p.size + (p.maxSize - p.size) * t;
-            QRadialGradient rg(QPointF(p.x, p.y), rad);
-            QColor c0 = baseCol.lighter(165);
-            c0.setAlpha(qRound(175 * invT * invT));
-            QColor c1 = baseCol;
-            c1.setAlpha(0);
-            rg.setColorAt(0.0, c0);
-            rg.setColorAt(1.0, c1);
-            painter->setPen(Qt::NoPen);
-            painter->setBrush(rg);
-            painter->drawEllipse(QPointF(p.x, p.y), rad, rad * 0.72f);
+            const QImage& sprite = p.isRight ? m_rightGlowSprite : m_leftGlowSprite;
+            painter->save();
+            painter->setOpacity(std::clamp(double(invT * invT * 0.85f), 0.0, 1.0));
+            painter->drawImage(QRectF(p.x - rad, p.y - rad * 0.72f, rad * 2.0f, rad * 1.44f), sprite);
+            painter->restore();
             break;
         }
         case 3: { // Humo (Smoke)
