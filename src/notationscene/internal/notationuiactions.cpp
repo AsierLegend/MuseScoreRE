@@ -2919,6 +2919,44 @@ const UiActionList& NotationUiActions::actionsList() const
         alist.insert(alist.end(), s_undoRedoActions.begin(), s_undoRedoActions.end());
         alist.insert(alist.end(), s_scoreConfigActions.begin(), s_scoreConfigActions.end());
         alist.insert(alist.end(), s_engravingDebuggingActions.begin(), s_engravingDebuggingActions.end());
+
+        // Re-resolve custom MuseScoreRE action titles/descriptions after muse::settings()
+        // is loaded (s_actions runs during static init before language settings are available).
+        for (UiAction& act : alist) {
+            if (act.code == "toggle-solfege-rounded-labels") {
+                act.title = reTrc("action", "Fixed-do Solfège (do, re, mi, fa, sol, la, si)", "Solfeo fijo (do, re, mi, fa, sol, la, si)");
+                act.description = reTrc("action", "Toggle solfège labels on the entire score", "Activar o desactivar etiquetas de solfeo en toda la partitura");
+            } else if (act.code == "toggle-pitchname-rounded-labels") {
+                act.title = reTrc("action", "English pitch names (A, B, C, D, E, F, G)", "Notación inglesa (A, B, C, D, E, F, G)");
+                act.description = reTrc("action", "Toggle English pitch-name labels on the entire score", "Activar o desactivar etiquetas en notación inglesa en toda la partitura");
+            } else if (act.code == "reset-notehead-scheme-normal") {
+                act.title = reTrc("action", "Normal noteheads", "Cabezas de nota normales");
+                act.description = reTrc("action", "Reset noteheads to normal on the entire score", "Restablecer cabezas de nota normales en toda la partitura");
+            } else if (act.code == "predict-chords") {
+                act.title = reTrc("action", "Predict chords and functions", "Predecir acordes y funciones");
+                act.description = reTrc("action", "Predict and insert chords and tonal functions above the top staff", "Predecir e insertar acordes y funciones tonales sobre el pentagrama superior");
+            } else if (act.code == "predict-chords-only") {
+                act.title = reTrc("action", "Predict chords only", "Predecir solo acordes");
+                act.description = reTrc("action", "Predict and insert chord symbols only above the top staff", "Predecir e insertar solo símbolos de acorde sobre el pentagrama superior");
+            } else if (act.code == "predict-functions-only") {
+                act.title = reTrc("action", "Predict tonal functions only", "Predecir solo funciones tonales");
+                act.description = reTrc("action", "Predict and insert tonal functions (Roman numerals) only above the top staff", "Predecir e insertar solo funciones tonales (números romanos) sobre el pentagrama superior");
+            } else if (act.code == "toggle-chord-inversions") {
+                act.title = reTrc("action", "Include inversions", "Incluir inversiones");
+            } else if (act.code == "clear-chords") {
+                act.title = reTrc("action", "Clear chords and functions", "Borrar acordes y funciones");
+                act.description = reTrc("action", "Remove chord symbols and tonal functions from the top staff", "Eliminar los símbolos de acorde y funciones tonales del pentagrama superior");
+            } else if (act.code == "toggle-score-note-highlight") {
+                act.title = reTrc("action", "Highlight active notes", "Iluminar notas activas");
+                act.description = reTrc("action", "Highlight currently playing notes on the score", "Resaltar en la partitura las notas que suenan durante la reproducción");
+            } else if (act.code == "export-msre-package") {
+                act.title = reTrc("action", "Export mobile package (.msre)...", "Exportar paquete móvil (.msre)...");
+                act.description = reTrc("action", "Export score as a mobile .msre package for MuseScoreRE Player", "Exportar la partitura como paquete móvil .msre para MuseScoreRE Player");
+            } else if (act.code == "export-video-pianoroll") {
+                act.title = reTrc("action", "Export video (Score + Piano Roll)...", "Exportar vídeo (Partitura + Piano Roll)...");
+                act.description = reTrc("action", "Export a video with the synchronized score and Piano Roll", "Exportar un vídeo con la partitura sincronizada y el Piano Roll");
+            }
+        }
     }
     return alist;
 }
