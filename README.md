@@ -1,4 +1,4 @@
-<p align="center">
+﻿<p align="center">
   <img src="musescorere-banner.png" alt="MuseScoreRE" width="100%">
 </p>
 
@@ -52,7 +52,7 @@
 
 ### 🎶 Piano Roll en cascada
 
-![Demo Piano Roll](piano-roll-demo.gif)
+![Demo Piano Roll](piano-roll-v2-demo.gif)
 
 - Panel nativo acoplable adaptado al tema **claro y oscuro**, con fluidez adaptada a la **frecuencia de refresco** de tu monitor.
 - Controles compactos: **`Izq.` | `Der.`** con **selector de color personalizable por mano** (sincronizado con la partitura y el exportador de vídeo), etiquetas (**`Ocultar`** / `Auto` / `Solfeo` / `Inglés`), rango **`Auto` / `88 teclas`** (sin cortar teclas negras en los bordes), **`Teclas`** (enarmónicos apilados respetando la tonalidad), **7 efectos de partículas** (incluido **`Estallido`**), **selector de instrumento** en partituras con varios sistemas (por defecto el primero, sin solapes), **`Anticipación`** y **zoom/scroll horizontal** (sin interferir con la partitura).
